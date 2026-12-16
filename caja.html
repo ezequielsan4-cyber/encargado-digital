@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cierre de caja</title>
+<meta name="claude:search" content="Calculadora interactiva de cierre de caja para un minimarket, almacén o kiosco. Cuentas los billetes con botones, cargas tarjetas, QR, transferencias y gastos, y la app te dice al instante si la caja cuadra, sobra o falta plata. Arma el resumen listo para mandar por WhatsApp. Estilo sobrio, blanco con verde azulado.">
+<link href="https://fonts.googleapis.com/css2?family=Libre+Caslon+Text&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0d1416);--ink:light-dark(#14161a,#e8eeee);--mute:light-dark(#5b6168,#9aa6a8);--line:light-dark(#dde1e4,#24312f);--acc:light-dark(#0b5d63,#4fb3b9);--card:light-dark(#f4f7f7,#13201f);--red:light-dark(#c0392b,#ff7a6b);--grn:light-dark(#1e8a4c,#5cd18f);--amb:light-dark(#b07800,#f2bd3f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Libre Caslon Text",Georgia,serif;font-weight:400;line-height:1.05;margin:0}
+main{max-width:1240px;margin:0 auto;padding:20px 16px 48px}
+input,button{font:inherit;font-size:16px;color:inherit}
+input{padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);min-height:44px;width:100%}
+button{min-height:44px;padding:0 14px;border-radius:8px;border:1px solid var(--acc);background:var(--bg);color:var(--acc);font-weight:600;cursor:pointer}
+button.pri{background:var(--acc);color:var(--bg)}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<link rel="manifest" href="manifest-caja.json"><meta name="theme-color" content="#0b5d63"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
+</head>
+<body>
+<main>
+<style>
+header{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:end;justify-content:space-between;border-bottom:2px solid var(--ink);padding-bottom:14px;margin-bottom:16px}
+header h1{font-size:clamp(30px,6vw,50px)}
+header p{margin:6px 0 0;color:var(--mute)}
+.hd{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;width:min(100%,520px)}
+.hd label,.f label{font-size:12px;color:var(--mute);display:block}
+</style>
+<header>
+<div><h1>¿Me cuadra la caja?</h1><p>Cuenta billetes, carga los otros cobros y sabrás al instante si sobra o falta.</p></div>
+<div class="hd"><label>Encabezado<input id="enc"></label><label>Cajero<input id="caj"></label><label>Turno<input id="tur"></label></div>
+</header>
+
+<style>
+.grid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:24px;align-items:start}
+@media(max-width:880px){.grid{grid-template-columns:minmax(0,1fr)}}
+.box{background:var(--card);border-radius:14px;padding:16px;margin-bottom:16px}
+.box h2{font-size:24px;margin-bottom:10px}
+.bills{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));gap:10px}
+.bill{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 10px;align-items:center;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px}
+.bill.on{border-color:var(--acc)}
+.den{font-weight:800;font-size:15px;padding:6px 10px;border-radius:8px;background:var(--acc);color:var(--bg);text-align:center;min-width:84px}
+.sub{grid-column:1/-1;font-size:13px;color:var(--mute);text-align:end}
+.step{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.step button{border:0;border-radius:0;min-width:40px;padding:0;font-size:20px;background:var(--card)}
+.step input{border:0;border-radius:0;text-align:center;padding:4px 0;-moz-appearance:textfield}
+input::-webkit-inner-spin-button{-webkit-appearance:none}
+.f{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));gap:10px}
+.gs{display:grid;gap:8px}
+.g{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) auto;gap:8px}
+.x{border:0;color:var(--mute);padding:0 10px}
+.note{font-size:13px;color:var(--mute)}
+aside{position:sticky;top:16px}
+.res{border-radius:14px;padding:20px;color:#fff;background:var(--grn);transition:background .3s}
+.res.falta{background:var(--red)}.res.sobra{background:var(--amb)}
+.res span{font-size:14px;opacity:.9}
+.res b{display:block;font:400 clamp(40px,7vw,56px)/1.05 "Libre Caslon Text",Georgia,serif;margin:6px 0}
+.res p{margin:0;font-weight:600}
+.pop{animation:pop .35s}@keyframes pop{40%{transform:scale(1.06)}}
+.rows{margin:14px 0}
+.rows div{display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--line)}
+.rows div span{color:var(--mute)}
+pre{white-space:pre-wrap;font:14px/1.55 Inter,system-ui,sans-serif;background:var(--card);border-radius:8px;padding:12px;margin:0 0 12px}
+.tools{display:flex;flex-wrap:wrap;gap:10px}
+#ok{font-size:14px;color:var(--acc);min-height:1.4em;margin-top:8px}
+</style>
+<div class="grid">
+<section>
+<div class="box"><h2>Efectivo contado</h2><div class="bills" id="bills"></div></div>
+<div class="box"><h2>Datos del sistema</h2>
+<div class="f">
+<label>Fondo inicial<input id="fondo" type="number" inputmode="decimal"></label>
+<label>Ventas en efectivo (ticket Z)<input id="vef" type="number" inputmode="decimal"></label>
+<label>Débito / crédito<input id="tar" type="number" inputmode="decimal"></label>
+<label>QR / billetera<input id="qr" type="number" inputmode="decimal"></label>
+<label>Transferencias<input id="trf" type="number" inputmode="decimal"></label>
+</div></div>
+<div class="box"><h2>Gastos y retiros de caja</h2><div class="gs" id="gs"></div>
+<div class="tools" style="margin-top:10px"><button id="addg">+ Agregar gasto</button><button id="undo" disabled>Deshacer</button><button id="reset">Volver al ejemplo</button></div>
+<p class="note">Montos de ejemplo. Efectivo esperado = fondo inicial + ventas en efectivo − gastos y retiros. Tus datos quedan guardados en este navegador.</p></div>
+</section>
+<aside>
+<div class="res" id="res"><span id="rl">Diferencia</span><b id="dif">$0</b><p id="rt"></p></div>
+<div class="rows" id="rows"></div>
+<pre id="msg"></pre>
+<div class="tools"><button class="pri" id="copy">Copiar resumen</button><a id="wa" href="#" target="_blank" rel="noopener"><button tabindex="-1">Enviar por WhatsApp</button></a></div>
+<div id="ok" aria-live="polite"></div>
+</aside>
+</div>
+</main>
+<script>
+{
+const K='cierre-caja-v1',D=[20000,10000,2000,1000,500,200,100,50];
+const EJ=()=>({enc:'Minimarket sucursal 2',caj:'Lucía',tur:'Tarde',n:{20000:3,10000:8,2000:14,1000:21,500:9,200:6,100:12,50:4},fondo:20000,vef:193900,tar:84500,qr:63200,trf:21000,g:[{d:'Pago proveedor de pan',m:12500},{d:'Artículos de limpieza',m:4300}]});
+let st=EJ();try{const s=JSON.parse(localStorage.getItem(K));if(s&&s.n)st=s}catch(e){}
+const hist=[];const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $$=n=>'$'+Math.round(n).toLocaleString('es-AR');
+const snap=()=>{hist.push(JSON.stringify(st));if(hist.length>40)hist.shift();$('undo').disabled=false};
+const save=()=>{try{localStorage.setItem(K,JSON.stringify(st))}catch(e){}};
+const F=['fondo','vef','tar','qr','trf'],T=['enc','caj','tur'];
+function bills(){$('bills').innerHTML=D.map(d=>`<div class="bill" id="bl${d}"><div class="den">${$$(d)}</div><div class="step"><button data-b="${d}" data-d="-1" aria-label="Restar billete">−</button><input data-b="${d}" type="number" min="0" inputmode="numeric" value="${+st.n[d]||0}" aria-label="Cantidad de ${$$(d)}"><button data-b="${d}" data-d="1" aria-label="Sumar billete">+</button></div><div class="sub" id="sb${d}"></div></div>`).join('')}
+function gastos(){$('gs').innerHTML=st.g.map((g,i)=>`<div class="g"><input data-g="${i}" data-k="d" value="${esc(g.d)}" placeholder="Detalle" aria-label="Detalle del gasto"><input data-g="${i}" data-k="m" type="number" inputmode="decimal" value="${esc(g.m)}" aria-label="Monto"><button class="x" data-del="${i}" aria-label="Quitar gasto">✕</button></div>`).join('')||'<p class="note">Sin gastos cargados.</p>'}
+let last='';
+function out(){
+  let ef=0;D.forEach(d=>{const s=(+st.n[d]||0)*d;ef+=s;$('sb'+d).textContent=s?$$(s):'';$('bl'+d).classList.toggle('on',s>0)});
+  const gt=st.g.reduce((a,g)=>a+(+g.m||0),0);
+  const esp=(+st.fondo||0)+(+st.vef||0)-gt;
+  const dif=ef-esp,otros=(+st.tar||0)+(+st.qr||0)+(+st.trf||0);
+  const k=Math.abs(dif)<1?'ok':dif<0?'falta':'sobra';
+  const r=$('res');r.className='res'+(k=='ok'?'':' '+k);
+  $('rl').textContent=k=='ok'?'Diferencia':k=='falta'?'Faltante':'Sobrante';
+  const dt=k=='ok'?'$0':(dif<0?'−':'+')+$$(Math.abs(dif));
+  $('dif').textContent=dt;
+  $('rt').textContent=k=='ok'?'¡La caja cuadra perfecto!':k=='falta'?'Falta plata: revisa gastos y vueltos.':'Sobra plata: revisa ventas sin registrar.';
+  if(last&&last!==dt){r.classList.remove('pop');void r.offsetWidth;r.classList.add('pop')}last=dt;
+  const R=[['Efectivo contado',ef],['Efectivo esperado',esp],['Gastos y retiros',gt],['Tarjetas, QR y transf.',otros],['Total vendido',(+st.vef||0)+otros]];
+  $('rows').innerHTML=R.map(x=>`<div><span>${x[0]}</span><strong>${$$(x[1])}</strong></div>`).join('');
+  const hoy=new Date().toLocaleDateString('es-AR');
+  const m=[`${st.enc||'Cierre de caja'} — Cierre ${hoy}`,`Cajero: ${st.caj||'-'} · Turno: ${st.tur||'-'}`,`Efectivo contado: ${$$(ef)}`,`Efectivo esperado: ${$$(esp)}`,`Tarjetas: ${$$(+st.tar||0)} · QR: ${$$(+st.qr||0)} · Transf.: ${$$(+st.trf||0)}`,`Gastos: ${$$(gt)}`,`${k=='ok'?'Caja cuadrada ✅':(k=='falta'?'Faltante: ':'Sobrante: ')+(k=='ok'?'':$$(Math.abs(dif)))}`].join('\n');
+  $('msg').textContent=m;$('wa').href='https://wa.me/?text='+encodeURIComponent(m);save();
+}
+function all(){T.concat(F).forEach(id=>$(id).value=st[id]);bills();gastos();out()}
+T.concat(F).forEach(id=>{$(id).addEventListener('focus',snap);$(id).addEventListener('input',e=>{st[id]=e.target.value;out()})});
+$('bills').addEventListener('click',e=>{const b=e.target.closest('[data-d]');if(!b)return;snap();const d=b.dataset.b;st.n[d]=Math.max(0,(+st.n[d]||0)+(+b.dataset.d));b.parentNode.querySelector('input').value=st.n[d];out()});
+$('bills').addEventListener('focusin',e=>{if(e.target.matches('input'))snap()});
+$('bills').addEventListener('input',e=>{const t=e.target;if(!t.dataset.b)return;st.n[t.dataset.b]=t.value;out()});
+$('gs').addEventListener('focusin',e=>{if(e.target.matches('input'))snap()});
+$('gs').addEventListener('input',e=>{const t=e.target;if(t.dataset.g==null)return;st.g[t.dataset.g][t.dataset.k]=t.value;out()});
+$('gs').addEventListener('click',e=>{const d=e.target.closest('[data-del]');if(!d)return;snap();st.g.splice(+d.dataset.del,1);gastos();out()});
+$('addg').addEventListener('click',()=>{snap();st.g.push({d:'',m:0});gastos();out();const i=$('gs').querySelectorAll('[data-k="d"]');i[i.length-1].focus()});
+$('undo').addEventListener('click',()=>{const h=hist.pop();if(!h)return;st=JSON.parse(h);all();$('undo').disabled=!hist.length});
+$('reset').addEventListener('click',()=>{snap();st=EJ();all()});
+$('copy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('msg').textContent);$('ok').textContent='Copiado. Pégalo en el grupo del trabajo.'}catch(e){$('ok').textContent='No se pudo copiar: selecciona el texto y cópialo a mano.'}});
+all();
+}
+</script>
+<button id="inst" hidden style="position:fixed;right:14px;bottom:14px;z-index:50;min-height:48px;padding:0 18px;border-radius:24px;border:0;background:#FFD23E;color:#131b25;font:700 16px system-ui,sans-serif;box-shadow:0 6px 20px #0005;cursor:pointer">⬇ Instalar app</button>
+<script>{let ev;const b=document.getElementById('inst');addEventListener('beforeinstallprompt',e=>{e.preventDefault();ev=e;b.hidden=false});b.addEventListener('click',async()=>{if(!ev)return;ev.prompt();await ev.userChoice;ev=null;b.hidden=true});addEventListener('appinstalled',()=>b.hidden=true);if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{})}</script>
+</body>
+</html>

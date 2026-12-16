@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Calculadora de pedidos</title>
+<meta name="claude:search" content="Calculadora interactiva de pedidos a proveedores para un minimarket o almacén. Separas los productos por proveedor, ajustas stock y venta diaria con botones, ves una barra de cuántos días te alcanza la mercadería y la app calcula cuántos bultos pedir, con un extra para el fin de semana. Arma el mensaje del pedido listo para copiar o mandar por WhatsApp. Estilo sobrio, blanco con verde azulado.">
+<link href="https://fonts.googleapis.com/css2?family=Libre+Caslon+Text&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0d1416);--ink:light-dark(#14161a,#e8eeee);--mute:light-dark(#5b6168,#9aa6a8);--line:light-dark(#dde1e4,#24312f);--acc:light-dark(#0b5d63,#4fb3b9);--card:light-dark(#f4f7f7,#13201f);--red:light-dark(#c0392b,#ff7a6b);--amb:light-dark(#c98a00,#f2bd3f);--grn:light-dark(#1e8a4c,#5cd18f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Libre Caslon Text",Georgia,serif;font-weight:400;line-height:1.05;margin:0}
+main{max-width:1240px;margin:0 auto;padding:20px 16px 48px}
+input,button{font:inherit;font-size:16px;color:inherit}
+input{padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);min-height:44px;width:100%}
+button{min-height:44px;padding:0 14px;border-radius:8px;border:1px solid var(--acc);background:var(--bg);color:var(--acc);font-weight:600;cursor:pointer}
+button.pri{background:var(--acc);color:var(--bg)}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<link rel="manifest" href="manifest-pedidos.json"><meta name="theme-color" content="#0b5d63"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
+</head>
+<body>
+<main>
+<style>
+header{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:end;justify-content:space-between;border-bottom:2px solid var(--ink);padding-bottom:14px;margin-bottom:16px}
+header h1{font-size:clamp(30px,6vw,50px)}
+header p{margin:6px 0 0;color:var(--mute)}
+#enc{font-weight:700;max-width:16em}
+.ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:14px;margin-bottom:16px}
+.box{background:var(--card);border-radius:12px;padding:12px 14px}
+.box label{font-size:13px;color:var(--mute);display:block;margin-bottom:6px}
+.dias{display:flex;align-items:center;gap:12px}
+.dias b{font:400 34px/1 "Libre Caslon Text",Georgia,serif;color:var(--acc);min-width:2.2em}
+input[type=range]{padding:0;border:0;accent-color:var(--acc);min-height:44px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips button{min-width:56px}
+.chips button[aria-pressed=true],.tabs button[aria-pressed=true]{background:var(--acc);color:var(--bg)}
+.tabs{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;margin-bottom:14px}
+.tabs button{flex:none}
+.tabs .add{border-style:dashed}
+</style>
+<header>
+<div><h1>¿Cuánto le pido al proveedor?</h1><p>Ajusta stock y venta diaria. La app redondea a bultos y arma el mensaje.</p></div>
+<input id="enc" aria-label="Encabezado del pedido" value="Minimarket sucursal 2">
+</header>
+<div class="ctl">
+<div class="box"><label for="dias">Días hasta el próximo pedido</label><div class="dias"><b id="dv">3</b><input id="dias" type="range" min="1" max="14" value="3"></div></div>
+<div class="box"><label>Extra por fin de semana</label><div class="chips" id="extra"></div></div>
+<div class="box"><label for="q">Buscar producto</label><input id="q" type="search" placeholder="Ej.: leche"></div>
+</div>
+<div class="tabs" id="tabs" role="tablist"></div>
+
+<style>
+.grid{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:24px;align-items:start}
+@media(max-width:880px){.grid{grid-template-columns:minmax(0,1fr)}}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr));gap:14px}
+.card{border:1px solid var(--line);border-radius:14px;padding:14px;display:grid;gap:10px}
+.card.need{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}
+.top{display:flex;gap:6px;align-items:center}
+.top input{border-color:transparent;font-weight:700;padding-inline:4px}
+.top input:hover{border-color:var(--line)}
+.x{border:0;color:var(--mute);padding:0 10px}
+.bar{height:10px;border-radius:5px;background:var(--line);overflow:hidden}
+.bar i{display:block;height:100%;border-radius:5px;transition:width .35s,background .35s}
+.cov{font-size:13px;color:var(--mute);margin-top:-4px}
+.st{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.st span{font-size:12px;color:var(--mute);display:block;margin-bottom:4px}
+.step{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.step button{border:0;border-radius:0;min-width:36px;padding:0;font-size:20px;background:var(--card)}
+.step input{border:0;border-radius:0;text-align:center;padding:4px 0;-moz-appearance:textfield}
+.step input::-webkit-inner-spin-button{-webkit-appearance:none}
+.res{display:flex;align-items:baseline;justify-content:space-between;border-top:1px solid var(--line);padding-top:10px}
+.res b{font:400 34px/1 "Libre Caslon Text",Georgia,serif;color:var(--acc)}
+.res span{color:var(--mute);font-size:14px}
+.pop{animation:pop .35s}
+@keyframes pop{40%{transform:scale(1.25)}}
+.tools{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+.note{font-size:13px;color:var(--mute)}
+aside{background:var(--card);border-radius:14px;padding:20px;position:sticky;top:16px}
+aside h2{font-size:28px;margin-bottom:12px}
+.tot{display:flex;gap:22px;margin-bottom:14px}
+.tot b{display:block;font:400 42px/1 "Libre Caslon Text",Georgia,serif;color:var(--acc)}
+.tot span{font-size:13px;color:var(--mute)}
+pre{white-space:pre-wrap;font:15px/1.6 Inter,system-ui,sans-serif;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:14px;margin:0 0 12px;min-height:110px}
+#ok{font-size:14px;color:var(--acc);min-height:1.4em;margin-top:8px}
+</style>
+<div class="grid">
+<section>
+<div class="cards" id="cards"></div>
+<div class="tools">
+<button id="add">+ Agregar producto</button>
+<button id="undo" disabled>Deshacer</button>
+<button id="reset">Volver al ejemplo</button>
+</div>
+<p class="note">Productos y cantidades de ejemplo. Fórmula: venta diaria × días (+ extra) − stock, redondeado hacia arriba al bulto. Tus datos quedan guardados en este navegador.</p>
+</section>
+<aside>
+<h2 id="mt">Pedido</h2>
+<div class="tot"><div><b id="tb">0</b><span>bultos</span></div><div><b id="tu">0</b><span>unidades</span></div><div><b id="tp">0</b><span>productos</span></div></div>
+<pre id="msg"></pre>
+<div class="tools" style="margin-top:0">
+<button class="pri" id="copy">Copiar mensaje</button>
+<a id="wa" href="#" target="_blank" rel="noopener"><button tabindex="-1">Enviar por WhatsApp</button></a>
+</div>
+<div id="ok" aria-live="polite"></div>
+</aside>
+</div>
+</main>
+
+<script>
+{
+const K='calc-pedidos-v2';
+const EJ=()=>[
+{n:'Bebidas',p:[{n:'Gaseosa cola 2,25 L',s:2,v:8,b:8},{n:'Agua mineral 2 L',s:12,v:5,b:6},{n:'Cerveza lata 473 ml',s:30,v:14,b:24},{n:'Jugo en polvo',s:40,v:6,b:20}]},
+{n:'Almacén',p:[{n:'Yerba 1 kg',s:3,v:2,b:10},{n:'Galletitas surtidas',s:20,v:4,b:24},{n:'Fideos 500 g',s:15,v:5,b:20}]},
+{n:'Lácteos',p:[{n:'Leche entera 1 L',s:10,v:9,b:12},{n:'Yogur bebible 1 L',s:6,v:3,b:6},{n:'Queso cremoso kg',s:2,v:1,b:4}]}];
+let st={enc:'Minimarket sucursal 2',dias:3,ex:20,t:0,q:'',pv:EJ()};
+try{const g=JSON.parse(localStorage.getItem(K));if(g&&Array.isArray(g.pv)&&g.pv.length)st=g}catch(e){}
+const hist=[];const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const save=()=>{try{localStorage.setItem(K,JSON.stringify(st))}catch(e){}};
+const snap=()=>{hist.push(JSON.stringify(st));if(hist.length>40)hist.shift();$('undo').disabled=false};
+const P=()=>st.pv[st.t].p;
+const fmt=n=>n.toLocaleString('es',{maximumFractionDigits:1});
+function calc(o){
+  const v=+o.v||0,s=+o.s||0,b=Math.max(1,+o.b||1);
+  const need=v*(+st.dias)*(1+st.ex/100)-s;
+  const bu=need>0?Math.ceil(need/b):0;
+  return{bu,u:bu*b,cov:v?s/v:Infinity};
+}
+function tabs(){
+  $('tabs').innerHTML=st.pv.map((p,i)=>`<button role="tab" aria-pressed="${i==st.t}" data-t="${i}">${esc(p.n)}</button>`).join('')+'<button class="add" id="addp">+ Proveedor</button>';
+}
+function chips(){
+  $('extra').innerHTML=[0,10,20,30].map(x=>`<button aria-pressed="${x==st.ex}" data-x="${x}">${x?'+'+x+'%':'Sin extra'}</button>`).join('');
+}
+const step=(i,k,l)=>`<label><span>${l}</span><div class="step"><button data-i="${i}" data-k="${k}" data-d="-1" aria-label="Restar">−</button><input data-i="${i}" data-k="${k}" type="number" min="0" inputmode="decimal" value="${esc(P()[i][k])}"><button data-i="${i}" data-k="${k}" data-d="1" aria-label="Sumar">+</button></div></label>`;
+function cards(){
+  const q=st.q.trim().toLowerCase();
+  $('cards').innerHTML=P().map((o,i)=>(q&&!o.n.toLowerCase().includes(q))?'':`<div class="card" id="c${i}">
+<div class="top"><input data-i="${i}" data-k="n" value="${esc(o.n)}" aria-label="Producto" placeholder="Nombre del producto"><button class="x" data-del="${i}" aria-label="Quitar producto">✕</button></div>
+<div class="bar"><i id="b${i}"></i></div><div class="cov" id="v${i}"></div>
+<div class="st">${step(i,'s','Stock')}${step(i,'v','Vende/día')}${step(i,'b','Por bulto')}</div>
+<div class="res"><span>Pedir</span><div><b id="r${i}"></b> <span id="u${i}"></span></div></div></div>`).join('')||'<p class="note">Ningún producto coincide con la búsqueda.</p>';
+  P().forEach((o,i)=>card(i,false));
+  out();
+}
+function card(i,anim){
+  const c=$('c'+i);if(!c)return;const o=P()[i],r=calc(o);
+  const pct=r.cov===Infinity?100:Math.min(100,r.cov/st.dias*100);
+  const col=r.cov<1?'var(--red)':r.cov<st.dias?'var(--amb)':'var(--grn)';
+  const bi=$('b'+i);bi.style.width=pct+'%';bi.style.background=col;
+  $('v'+i).textContent=r.cov===Infinity?'Sin ventas cargadas':`Te alcanza para ${fmt(r.cov)} ${r.cov==1?'día':'días'}`;
+  const rb=$('r'+i),old=rb.textContent,nw=r.bu?`${r.bu} ${r.bu>1?'bultos':'bulto'}`:'Nada';
+  rb.textContent=nw;$('u'+i).textContent=r.bu?`(${r.u} u.)`:'';
+  c.classList.toggle('need',r.bu>0);
+  if(anim&&old!==nw){rb.classList.remove('pop');void rb.offsetWidth;rb.classList.add('pop')}
+}
+function out(){
+  let tb=0,tu=0;const L=[];
+  P().forEach(o=>{const r=calc(o);if(r.bu&&o.n.trim()){tb+=r.bu;tu+=r.u;L.push(`${r.bu} ${o.n.trim()}`)}});
+  $('tb').textContent=tb;$('tu').textContent=tu;$('tp').textContent=L.length;
+  $('mt').textContent='Pedido · '+st.pv[st.t].n;
+  const m=[st.enc.trim()||'Pedido',...L].join('\n');
+  $('msg').textContent=L.length?m:'Con el stock actual no hace falta pedir nada a este proveedor.';
+  $('wa').href='https://wa.me/?text='+encodeURIComponent(m);
+  save();
+}
+function all(){$('enc').value=st.enc;$('dias').value=st.dias;$('dv').textContent=st.dias;$('q').value=st.q;tabs();chips();cards()}
+$('enc').addEventListener('input',e=>{st.enc=e.target.value;out()});
+$('dias').addEventListener('input',e=>{st.dias=+e.target.value;$('dv').textContent=st.dias;P().forEach((o,i)=>card(i,true));out()});
+$('q').addEventListener('input',e=>{st.q=e.target.value;cards()});
+$('extra').addEventListener('click',e=>{const b=e.target.closest('[data-x]');if(!b)return;snap();st.ex=+b.dataset.x;chips();P().forEach((o,i)=>card(i,true));out()});
+$('tabs').addEventListener('click',e=>{
+  if(e.target.id=='addp'){snap();st.pv.push({n:'Proveedor '+(st.pv.length+1),p:[{n:'',s:0,v:0,b:1}]});st.t=st.pv.length-1;tabs();cards();return}
+  const b=e.target.closest('[data-t]');if(!b)return;st.t=+b.dataset.t;tabs();cards()});
+$('cards').addEventListener('focusin',e=>{if(e.target.matches('input'))snap()});
+$('cards').addEventListener('input',e=>{const t=e.target,i=t.dataset.i;if(i==null)return;P()[i][t.dataset.k]=t.value;if(t.dataset.k!='n')card(+i,true);out()});
+$('cards').addEventListener('click',e=>{
+  const d=e.target.closest('[data-del]');if(d){snap();P().splice(+d.dataset.del,1);cards();return}
+  const s=e.target.closest('[data-d]');if(!s)return;snap();
+  const i=+s.dataset.i,k=s.dataset.k,o=P()[i];o[k]=Math.max(k=='b'?1:0,(+o[k]||0)+(+s.dataset.d));
+  s.parentNode.querySelector('input').value=o[k];card(i,true);out()});
+$('add').addEventListener('click',()=>{snap();st.q='';$('q').value='';P().push({n:'',s:0,v:0,b:1});cards();const ins=document.querySelectorAll('.top input');ins[ins.length-1].focus()});
+$('undo').addEventListener('click',()=>{const h=hist.pop();if(!h)return;st=JSON.parse(h);all();$('undo').disabled=!hist.length});
+$('reset').addEventListener('click',()=>{snap();st.pv=EJ();st.t=0;st.q='';all()});
+$('copy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('msg').textContent);$('ok').textContent='Copiado. Pégalo en el chat del proveedor.'}catch(e){$('ok').textContent='No se pudo copiar: selecciona el texto y cópialo a mano.'}});
+all();
+}
+</script>
+<button id="inst" hidden style="position:fixed;right:14px;bottom:14px;z-index:50;min-height:48px;padding:0 18px;border-radius:24px;border:0;background:#FFD23E;color:#131b25;font:700 16px system-ui,sans-serif;box-shadow:0 6px 20px #0005;cursor:pointer">⬇ Instalar app</button>
+<script>{let ev;const b=document.getElementById('inst');addEventListener('beforeinstallprompt',e=>{e.preventDefault();ev=e;b.hidden=false});b.addEventListener('click',async()=>{if(!ev)return;ev.prompt();await ev.userChoice;ev=null;b.hidden=true});addEventListener('appinstalled',()=>b.hidden=true);if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{})}</script>
+</body>
+</html>

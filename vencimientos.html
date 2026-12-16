@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Control de vencimientos</title>
+<meta name="claude:search" content="Control interactivo de vencimientos para un minimarket, almacén o kiosco. Cargas productos con su fecha de vencimiento y la app los ordena por urgencia con colores, te sugiere qué poner en oferta y arma la lista lista para mandar por WhatsApp. Estilo sobrio, blanco con verde azulado.">
+<link href="https://fonts.googleapis.com/css2?family=Libre+Caslon+Text&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0d1416);--ink:light-dark(#14161a,#e8eeee);--mute:light-dark(#5b6168,#9aa6a8);--line:light-dark(#dde1e4,#24312f);--acc:light-dark(#0b5d63,#4fb3b9);--card:light-dark(#f4f7f7,#13201f);--red:light-dark(#c0392b,#ff7a6b);--amb:light-dark(#b07800,#f2bd3f);--grn:light-dark(#1e8a4c,#5cd18f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Libre Caslon Text",Georgia,serif;font-weight:400;line-height:1.05;margin:0}
+main{max-width:1240px;margin:0 auto;padding:20px 16px 48px}
+input,button{font:inherit;font-size:16px;color:inherit}
+input{padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);min-height:44px;width:100%}
+button{min-height:44px;padding:0 14px;border-radius:8px;border:1px solid var(--acc);background:var(--bg);color:var(--acc);font-weight:600;cursor:pointer}
+button.pri,button[aria-pressed=true]{background:var(--acc);color:var(--bg)}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<link rel="manifest" href="manifest-vencimientos.json"><meta name="theme-color" content="#0b5d63"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
+</head>
+<body>
+<main>
+<style>
+header{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:end;justify-content:space-between;border-bottom:2px solid var(--ink);padding-bottom:14px;margin-bottom:16px}
+header h1{font-size:clamp(30px,6vw,50px)}
+header p{margin:6px 0 0;color:var(--mute)}
+#enc{font-weight:700;max-width:16em}
+.kpi{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:16px}
+@media(max-width:600px){.kpi{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.kpi button{display:block;text-align:start;height:auto;padding:12px;border-radius:12px;border:2px solid transparent;background:var(--card);color:var(--ink)}
+.kpi button[aria-pressed=true]{border-color:var(--ink);background:var(--card);color:var(--ink)}
+.kpi b{display:block;font:400 38px/1 "Libre Caslon Text",Georgia,serif}
+.kpi span{font-size:13px;color:var(--mute);font-weight:600}
+.k0 b{color:var(--red)}.k1 b{color:var(--amb)}.k2 b{color:var(--grn)}.k3 b{color:var(--acc)}
+</style>
+<header>
+<div><h1>¿Qué se me vence?</h1><p>Carga la fecha de cada producto y la app te ordena todo por urgencia.</p></div>
+<input id="enc" aria-label="Encabezado" value="Minimarket sucursal 2">
+</header>
+<div class="kpi" id="kpi"></div>
+
+<style>
+.grid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:24px;align-items:start}
+@media(max-width:880px){.grid{grid-template-columns:minmax(0,1fr)}}
+.add{background:var(--card);border-radius:14px;padding:14px;display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1.2fr) minmax(0,.7fr);gap:8px;margin-bottom:14px}
+@media(max-width:600px){.add{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.add .nm{grid-column:1/-1}}
+.add label{font-size:12px;color:var(--mute)}
+.quick{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.quick span{font-size:13px;color:var(--mute)}
+.list{display:grid;gap:10px}
+.it{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;border:1px solid var(--line);border-left:6px solid var(--c);border-radius:12px;padding:12px;animation:in .3s}
+@keyframes in{from{opacity:0;transform:translateY(6px)}}
+.dd{text-align:center;min-width:64px}
+.dd b{display:block;font:400 32px/1 "Libre Caslon Text",Georgia,serif;color:var(--c)}
+.dd span{font-size:12px;color:var(--mute)}
+.it h3{margin:0;font-size:16px}
+.it p{margin:2px 0 0;font-size:13px;color:var(--mute)}
+.tag{display:inline-block;font-size:12px;font-weight:700;padding:2px 8px;border-radius:99px;background:var(--c);color:var(--bg);margin-top:4px}
+.ac{display:flex;gap:4px}
+.ac button{border:0;padding:0 10px;color:var(--mute)}
+.note{font-size:13px;color:var(--mute)}
+aside{background:var(--card);border-radius:14px;padding:20px;position:sticky;top:16px}
+aside h2{font-size:26px;margin-bottom:12px}
+pre{white-space:pre-wrap;font:14px/1.55 Inter,system-ui,sans-serif;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:12px;margin:0 0 12px;min-height:100px}
+.tools{display:flex;flex-wrap:wrap;gap:10px}
+#ok{font-size:14px;color:var(--acc);min-height:1.4em;margin-top:8px}
+</style>
+<div class="grid">
+<section>
+<form class="add" id="f">
+<label class="nm">Producto<input id="fn" placeholder="Ej.: Yogur frutilla" required></label>
+<label>Vence<input id="fd" type="date" required></label>
+<label>Cant.<input id="fc" type="number" min="1" value="1" inputmode="numeric"></label>
+<div class="quick"><span>Vence en:</span><button type="button" data-q="3">3 días</button><button type="button" data-q="7">7 días</button><button type="button" data-q="15">15 días</button><button type="button" data-q="30">30 días</button><button class="pri" type="submit">+ Agregar</button></div>
+</form>
+<div class="list" id="list"></div>
+<div class="tools" style="margin-top:14px"><button id="undo" disabled>Deshacer</button><button id="reset">Volver al ejemplo</button></div>
+<p class="note">Productos de ejemplo. Rojo: vencido o vence en 3 días · Amarillo: esta semana · Verde: más adelante. Tus datos quedan guardados en este navegador.</p>
+</section>
+<aside>
+<h2>Para revisar hoy</h2>
+<pre id="msg"></pre>
+<div class="tools"><button class="pri" id="copy">Copiar lista</button><a id="wa" href="#" target="_blank" rel="noopener"><button tabindex="-1">Enviar por WhatsApp</button></a></div>
+<div id="ok" aria-live="polite"></div>
+</aside>
+</div>
+</main>
+<script>
+{
+const K='vencimientos-v1';
+const iso=d=>{const z=new Date(d);return z.getFullYear()+'-'+String(z.getMonth()+1).padStart(2,'0')+'-'+String(z.getDate()).padStart(2,'0')};
+const plus=n=>{const d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()+n);return iso(d)};
+const EJ=()=>[['Yogur bebible frutilla',-1,6],['Leche entera 1 L',2,12],['Jamón cocido feteado',3,2],['Pan lactal',5,8],['Queso cremoso',9,3],['Galletitas de agua',24,15],['Salchichas x6',12,10],['Postre de chocolate',6,9]].map((x,i)=>({id:i+1,n:x[0],d:plus(x[1]),c:x[2]}));
+let st={enc:'Minimarket sucursal 2',f:'all',p:EJ()};
+try{const s=JSON.parse(localStorage.getItem(K));if(s&&Array.isArray(s.p))st=s}catch(e){}
+const hist=[];const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const snap=()=>{hist.push(JSON.stringify(st));if(hist.length>40)hist.shift();$('undo').disabled=false};
+const save=()=>{try{localStorage.setItem(K,JSON.stringify(st))}catch(e){}};
+const days=d=>{const [y,m,dd]=d.split('-').map(Number);const t=new Date();t.setHours(0,0,0,0);return Math.round((new Date(y,m-1,dd)-t)/864e5)};
+function lvl(n){return n<0?{c:'var(--red)',t:'Vencido: retirar de góndola',g:0}:n<=3?{c:'var(--red)',t:'Ponlo en oferta ya',g:0}:n<=7?{c:'var(--amb)',t:'Adelántalo en la góndola',g:1}:{c:'var(--grn)',t:'Todo bien',g:2}}
+const FL=[['urg','Urgentes',0],['sem','Esta semana',1],['ok','Más adelante',2],['all','Todos',3]];
+function draw(){
+  const P=st.p.map(o=>({...o,n2:days(o.d)})).sort((a,b)=>a.n2-b.n2);
+  const cnt=[0,0,0];P.forEach(o=>cnt[lvl(o.n2).g]++);
+  $('kpi').innerHTML=FL.map(f=>`<button class="k${f[2]}" data-f="${f[0]}" aria-pressed="${st.f==f[0]}"><b>${f[2]<3?cnt[f[2]]:P.length}</b><span>${f[1]}</span></button>`).join('');
+  const V=P.filter(o=>st.f=='all'||FL.find(f=>f[0]==st.f)[2]==lvl(o.n2).g);
+  $('list').innerHTML=V.map(o=>{const L=lvl(o.n2);const fd=o.d.split('-').reverse().join('/');
+    return `<div class="it" style="--c:${L.c}"><div class="dd"><b>${o.n2<0?'!':o.n2}</b><span>${o.n2<0?'vencido':o.n2==1?'día':'días'}</span></div><div><h3>${esc(o.n)}</h3><p>${esc(o.c)} u. · vence ${fd}</p><span class="tag">${L.t}</span></div><div class="ac"><button data-m="${o.id}" aria-label="Marcar como resuelto" title="Resuelto">✓</button></div></div>`}).join('')||'<p class="note">Nada en esta categoría. 🎉</p>';
+  const U=P.filter(o=>o.n2<=7);
+  const m=[(st.enc||'Vencimientos')+' — Vencimientos',...U.map(o=>`${o.n2<0?'❌ VENCIDO':o.n2<=3?'🔴 '+o.n2+' d':'🟡 '+o.n2+' d'} · ${o.c} ${o.n}`)].join('\n');
+  $('msg').textContent=U.length?m:'No hay nada por vencer esta semana.';
+  $('wa').href='https://wa.me/?text='+encodeURIComponent(m);save();
+}
+$('enc').value=st.enc;$('fd').value=plus(7);
+$('enc').addEventListener('input',e=>{st.enc=e.target.value;draw()});
+$('kpi').addEventListener('click',e=>{const b=e.target.closest('[data-f]');if(!b)return;st.f=b.dataset.f;draw()});
+document.querySelector('.quick').addEventListener('click',e=>{const b=e.target.closest('[data-q]');if(b)$('fd').value=plus(+b.dataset.q)});
+$('f').addEventListener('submit',e=>{e.preventDefault();const n=$('fn').value.trim();if(!n||!$('fd').value)return;snap();st.p.push({id:Date.now(),n,d:$('fd').value,c:+$('fc').value||1});st.f='all';$('fn').value='';$('fc').value=1;draw();$('fn').focus()});
+$('list').addEventListener('click',e=>{const b=e.target.closest('[data-m]');if(!b)return;snap();st.p=st.p.filter(o=>o.id!=b.dataset.m);draw()});
+$('undo').addEventListener('click',()=>{const h=hist.pop();if(!h)return;st=JSON.parse(h);$('enc').value=st.enc;draw();$('undo').disabled=!hist.length});
+$('reset').addEventListener('click',()=>{snap();st.p=EJ();st.f='all';draw()});
+$('copy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('msg').textContent);$('ok').textContent='Copiado. Pégalo en el grupo del trabajo.'}catch(e){$('ok').textContent='No se pudo copiar: selecciona el texto y cópialo a mano.'}});
+draw();
+}
+</script>
+<button id="inst" hidden style="position:fixed;right:14px;bottom:14px;z-index:50;min-height:48px;padding:0 18px;border-radius:24px;border:0;background:#FFD23E;color:#131b25;font:700 16px system-ui,sans-serif;box-shadow:0 6px 20px #0005;cursor:pointer">⬇ Instalar app</button>
+<script>{let ev;const b=document.getElementById('inst');addEventListener('beforeinstallprompt',e=>{e.preventDefault();ev=e;b.hidden=false});b.addEventListener('click',async()=>{if(!ev)return;ev.prompt();await ev.userChoice;ev=null;b.hidden=true});addEventListener('appinstalled',()=>b.hidden=true);if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{})}</script>
+</body>
+</html>
