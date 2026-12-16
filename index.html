@@ -5,6 +5,7 @@
 <a href="pedidos.html"><b>📦 Calculadora de pedidos</b><small>Cuántos bultos pedir a cada proveedor</small></a>
 <a href="caja.html"><b>💵 Cierre de caja</b><small>Saber al instante si sobra o falta plata</small></a>
 <a href="vencimientos.html"><b>📅 Control de vencimientos</b><small>Qué se vence y qué poner en oferta</small></a>
+<a href="kit.html" style="background:#FFD23E;color:#131b25;border-color:#FFD23E"><b>⭐ Kit del Encargado (completo)</b><small style="color:#131b25">Planillas de stock, pedidos, caja y horarios · Pago único</small></a>
 <p style="margin-top:24px;font-size:14px">En Android toca <b>Instalar app</b> para tenerlas en tu celu con el logo de Encargado Digital.</p></main><button id="inst" hidden style="position:fixed;right:14px;bottom:14px;z-index:50;min-height:48px;padding:0 18px;border-radius:24px;border:0;background:#FFD23E;color:#131b25;font:700 16px system-ui,sans-serif;box-shadow:0 6px 20px #0005;cursor:pointer">⬇ Instalar app</button>
 <script>{let ev;const b=document.getElementById('inst');addEventListener('beforeinstallprompt',e=>{e.preventDefault();ev=e;b.hidden=false});b.addEventListener('click',async()=>{if(!ev)return;ev.prompt();await ev.userChoice;ev=null;b.hidden=true});addEventListener('appinstalled',()=>b.hidden=true);if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{})}</script>
 </body></html>
