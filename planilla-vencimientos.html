@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Planilla de vencimientos para Google Sheets | Encargado Digital</title>
+<meta name="description" content="Código gratis para que tu planilla de Google Sheets avise qué productos vencen.">
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#f4f4f2;color:#111;line-height:1.5}
+header{background:#111;color:#fff;padding:14px 20px;font-weight:700}header b{background:#FFD504;color:#111;padding:3px 9px;border-radius:7px;margin-right:9px}
+main{max-width:760px;margin:0 auto;padding:22px 16px 48px}h1{font-size:1.65rem;line-height:1.2;margin:.2em 0}
+ol{padding-left:1.3em}li{margin:.45em 0}button{width:100%;background:#FFD504;color:#111;border:3px solid #111;border-radius:12px;font-family:inherit;font-size:1.2rem;font-weight:700;padding:14px;cursor:pointer;margin:10px 0}
+button:focus-visible{outline:3px solid #1a73e8;outline-offset:2px}
+pre{background:#111;color:#f2f2f2;padding:16px;border-radius:12px;overflow:auto;max-height:420px;font-size:.82rem;line-height:1.45}
+.nota{background:#fff;border-left:6px solid #FFD504;padding:12px 14px;border-radius:8px}a{color:#111}footer{margin-top:28px;font-size:.92rem;color:#555}
+</style></head><body>
+<header><b>ED</b>Encargado Digital</header>
+<main>
+<h1>Planilla de vencimientos para Google Sheets</h1>
+<p>Cuenta los días, pinta cada fila y pone arriba lo que vence primero. Gratis.</p>
+<ol>
+<li>Crea una hoja de cálculo en blanco en Google Sheets, desde la computadora.</li>
+<li>Entra en <strong>Extensiones &gt; Apps Script</strong>.</li>
+<li>Borra lo que aparece escrito, pega este código y guarda con el ícono del disquete.</li>
+<li>Vuelve a la planilla y recárgala. Los títulos y las hojas se crean solos.</li>
+</ol>
+<button id="copiar" type="button">Copiar el código</button>
+<pre id="codigo" tabindex="0">// Control de vencimientos - Encargado Digital
+// Pega este código en Extensiones &gt; Apps Script, guarda y recarga la planilla.
+
+const HOJA = 'Vencimientos';
+const HISTORIAL = 'Historial';
+const DIAS_AVISO = 7; // Avisa cuando faltan estos días o menos
+
+// Se ejecuta sola cada vez que abres la planilla
+function onOpen() {
+  prepararHojas();
+  actualizar();
+  avisar();
+}
+
+// Se ejecuta sola cada vez que escribes algo
+function onEdit(e) {
+  const hoja = e.range.getSheet();
+  if (hoja.getName() !== HOJA || e.range.getLastRow() &lt; 2) return;
+  const turno = LockService.getDocumentLock(); // Un cambio a la vez
+  turno.waitLock(20000);
+  archivarRetirados();
+  actualizar();
+  SpreadsheetApp.flush();
+  turno.releaseLock();
+}
+
+// Crea las dos hojas la primera vez
+function prepararHojas() {
+  const libro = SpreadsheetApp.getActive();
+  if (!libro.getSheetByName(HISTORIAL)) {
+    const h = libro.insertSheet(HISTORIAL, 0);
+    ponerTitulos(h, ['Producto', 'Cantidad', 'Vence', 'Retirado el']);
+    h.getRange('C2:C').setNumberFormat('dd/mm/yyyy');
+    h.setColumnWidth(4, 160);
+  }
+  if (!libro.getSheetByName(HOJA)) {
+    const h = libro.insertSheet(HOJA, 0);
+    ponerTitulos(h, ['Producto', 'Cantidad', 'Vence', 'Días', 'Estado', 'Retirado']);
+    h.getRange('C2:C').setNumberFormat('dd/mm/yyyy');
+    h.getRange('D2:D').setNumberFormat('0');
+  }
+}
+
+function ponerTitulos(hoja, titulos) {
+  hoja.getRange(1, 1, 1, titulos.length).setValues([titulos])
+    .setBackground('#111111').setFontColor('#FFD504').setFontWeight('bold');
+  hoja.setFrozenRows(1);
+  hoja.setColumnWidth(1, 220);
+}
+
+// Calcula los días, pone el estado, pinta y ordena
+function actualizar() {
+  const hoja = SpreadsheetApp.getActive().getSheetByName(HOJA);
+  const filas = hoja.getLastRow() - 1;
+  if (filas &lt; 1) return;
+  const hoy = new Date();
+  hoy.setHours(0, 0, 0, 0);
+
+  hoja.getRange(2, 3, filas, 1).getValues().forEach((dato, i) =&gt; {
+    const fila = hoja.getRange(i + 2, 1, 1, 6);
+    if (!(dato[0] instanceof Date)) {
+      fila.setBackground(null);
+      hoja.getRange(i + 2, 4, 1, 2).clearContent();
+      return;
+    }
+    const dias = Math.round((dato[0] - hoy) / 86400000);
+    let estado = 'Bien', color = '#D9F2DF';
+    if (dias &lt;= DIAS_AVISO) { estado = 'Vence pronto'; color = '#FFF0B3'; }
+    if (dias &lt; 0) { estado = 'VENCIDO'; color = '#F8C9C9'; }
+    hoja.getRange(i + 2, 4, 1, 2).setValues([[dias, estado]]);
+    hoja.getRange(i + 2, 6).insertCheckboxes();
+    fila.setBackground(color);
+  });
+
+  hoja.getRange(2, 1, filas, 6).sort(3); // Lo que vence antes, arriba
+}
+
+// Pasa al historial lo que marcaste como retirado
+function archivarRetirados() {
+  const libro = SpreadsheetApp.getActive();
+  const hoja = libro.getSheetByName(HOJA);
+  const historial = libro.getSheetByName(HISTORIAL);
+  for (let f = hoja.getLastRow(); f &gt;= 2; f--) {
+    const d = hoja.getRange(f, 1, 1, 6).getValues()[0];
+    if (d[5] === true) {
+      historial.appendRow([d[0], d[1], d[2], new Date()]);
+      hoja.deleteRow(f);
+    }
+  }
+}
+
+// Muestra el aviso al abrir
+function avisar() {
+  const hoja = SpreadsheetApp.getActive().getSheetByName(HOJA);
+  if (hoja.getLastRow() &lt; 2) return;
+  const estados = hoja.getRange(2, 5, hoja.getLastRow() - 1, 1).getValues().flat();
+  const vencidos = estados.filter(x =&gt; x === 'VENCIDO').length;
+  const pronto = estados.filter(x =&gt; x === 'Vence pronto').length;
+  if (vencidos + pronto === 0) return;
+  SpreadsheetApp.getActive().toast(
+    vencidos + ' vencidos y ' + pronto + ' por vencer', 'Revisa la góndola', 15);
+}
+</pre>
+<p class="nota"><strong>Para cambiar los días de aviso:</strong> en la línea <code>const DIAS_AVISO = 7;</code> cambia el 7 por el número que quieras.</p>
+<footer>Hecho por <a href="https://www.youtube.com/@EncargadoDigital">@EncargadoDigital</a>. Tus datos quedan en tu propia planilla. <a href="https://ezequielsan4-cyber.github.io/encargado-digital/">Todas las apps gratis</a></footer>
+</main>
+<script>
+document.getElementById('copiar').onclick=async function(){
+  const pre=document.getElementById('codigo');
+  try{await navigator.clipboard.writeText(pre.textContent)}
+  catch(e){const r=document.createRange();r.selectNodeContents(pre);const s=getSelection();s.removeAllRanges();s.addRange(r);document.execCommand('copy')}
+  this.textContent='Código copiado';setTimeout(()=>this.textContent='Copiar el código',2500);
+};
+</script></body></html>
