@@ -142,6 +142,7 @@
       '\nTotal a favor: ' + plata(total) + '.\n¿Me hacen la nota de crédito o me envían lo que falta? Gracias.';
     $('msg').value = texto;
     $('wa').href = 'https://wa.me/?text=' + encodeURIComponent(texto);
+    if (window.alCalcular) alCalcular();
   }
 
   function campo(x, k, texto, i) {
@@ -188,6 +189,6 @@
   });
   pintar();
 </script>
-<script src="foto-factura.js?v=3"></script>
+<script src="foto-factura.js?v=4"></script>
 </body>
 </html>
