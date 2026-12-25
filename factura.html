@@ -23,6 +23,7 @@
   .fila { display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; margin-top:8px; }
   label { font-size:.75rem; color:#555; display:block; }
   input { width:100%; font-size:1.05rem; padding:8px; border:2px solid #ddd; border-radius:8px; }
+  input.falta { border-color:var(--rojo); background:#fef2f2; }
   input.nombre { font-weight:700; }
   .res { margin-top:8px; font-weight:700; display:flex; justify-content:space-between; align-items:center; gap:8px; }
   .chip { padding:3px 8px; border-radius:20px; color:#fff; font-size:.8rem; white-space:nowrap; }
@@ -58,8 +59,8 @@
     <small id="resumen"></small>
   </div>
   <div class="dos" style="margin-bottom:12px">
-    <div><label for="prov">Proveedor</label><input id="prov" placeholder="opcional"></div>
-    <div><label for="num">Número de factura</label><input id="num" placeholder="opcional"></div>
+    <div><label for="prov">✏️ Proveedor *</label><input id="prov" placeholder="se lee de la factura"></div>
+    <div><label for="num">✏️ Número de factura *</label><input id="num" placeholder="se lee de la factura"></div>
   </div>
   <div id="lista"></div>
   <button class="add" id="add">+ Agregar producto</button>
@@ -151,7 +152,12 @@
     inp.id = k + i; l.htmlFor = inp.id; l.textContent = texto; inp.value = x[k] ?? '';
     if (k === 'n') { inp.className = 'nombre'; inp.placeholder = 'Nombre del producto'; }
     else { inp.type = 'number'; inp.min = 0; inp.step = 'any'; inp.inputMode = 'decimal'; if (k === 'a') inp.placeholder = 'opcional'; if (k === 'u') inp.placeholder = 'Ej.: 6'; }
-    inp.addEventListener('input', () => { x[k] = inp.value; guardar(); calcular(); });
+    inp.addEventListener('input', () => {
+      x[k] = inp.value;
+      // Si la foto leyó el importe pero no la cantidad, al escribirla sale el precio.
+      if (k === 'f' && x.i && num(x.f)) { x.p = Math.round(x.i / num(x.f) * 100) / 100; $('p' + i).value = x.p; if (x.no) { x.r = 0; x.no = false; $('r' + i).value = 0; } }
+      guardar(); calcular();
+    });
     d.append(l, inp); return d;
   }
 
@@ -190,7 +196,7 @@
   });
   pintar();
 </script>
-<script src="foto-factura.js?v=5"></script>
-<script src="recepcion.js?v=1"></script>
+<script src="foto-factura.js?v=6"></script>
+<script src="recepcion.js?v=2"></script>
 </body>
 </html>
