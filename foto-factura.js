@@ -8,19 +8,23 @@
   $('foto').innerHTML = `
     <h3 style="margin-top:0">Control rápido con foto</h3>
     <div class="dos">
-      <div><label for="contados">Total que contaste</label><input id="contados" type="number" min="0" inputmode="numeric" placeholder="Ej.: 72"></div>
-      <div><label for="leidos">Total en la factura</label><input id="leidos" type="number" min="0" inputmode="numeric" placeholder="lo lee la foto"></div>
+      <div><label for="contados">Bultos que contaste</label><input id="contados" type="number" min="0" inputmode="numeric" placeholder="Ej.: 6"></div>
+      <div><label for="leidos">Bultos en la factura</label><input id="leidos" type="number" min="0" inputmode="numeric" placeholder="lo lee la foto"></div>
     </div>
     <label class="btnfoto" for="archivo">📷 Foto de la factura</label>
     <input id="archivo" type="file" accept="image/*" style="position:absolute;opacity:0;width:1px;height:1px">
     <p class="ayuda" id="lectura" aria-live="polite" style="margin:10px 0 0">Saca la foto derecha, con buena luz y la factura entera. Leo cada producto y su cantidad. La foto no sale de tu teléfono.</p>
-    <div id="veredicto" aria-live="polite"></div>`;
+    <div id="veredicto" aria-live="polite"></div>
+    <div id="detalle"></div>`;
   const estilo = document.createElement('style');
   estilo.textContent = `
     .btnfoto { display:block; margin-top:10px; background:var(--ama); color:var(--neg); font-weight:800; font-size:1rem; text-align:center; border-radius:10px; padding:12px; cursor:pointer; }
     .btnfoto:focus-within, #archivo:focus + .ayuda { outline:2px solid var(--neg); }
     #lectura.bien { color:#14532d; background:#dcfce7; } #lectura.mal { color:#7f1d1d; background:#fee2e2; } #lectura.lee { color:#111; background:#fff3b0; }
     #lectura.bien, #lectura.mal, #lectura.lee { font-size:1rem; font-weight:600; border-radius:10px; padding:10px; }
+    #detalle table { width:100%; border-collapse:collapse; margin-top:12px; font-size:.95rem; } #detalle caption { text-align:left; font-weight:800; padding-bottom:4px; }
+    #detalle th, #detalle td { text-align:left; padding:7px 4px; border-bottom:1px solid #ddd; vertical-align:top; } #detalle th + th, #detalle td + td { text-align:right; white-space:nowrap; }
+    #detalle tfoot td { font-weight:800; border-bottom:0; border-top:3px solid var(--neg); } .ver button { margin-top:10px; background:#fff; color:#14532d; font-weight:800; }
     .ver { margin-top:10px; border-radius:12px; padding:14px; text-align:center; color:#fff; }
     .ver b { display:block; font-size:1.5rem; } .ver.si { background:var(--verde); } .ver.no { background:var(--rojo); } .ver.mas { background:var(--nar); }`;
   document.head.append(estilo);
@@ -145,6 +149,37 @@
     return null;
   }
 
+  const pl = (n, s) => n + ' ' + s + (n === 1 ? '' : s === 'unidad' ? 'es' : 's');
+  // Bultos y unidades de un renglón de la factura. Si cobra por unidad y no completa un bulto, van sueltas.
+  function contar(x) {
+    const f = num(x.f), u = num(x.u);
+    if (x.b > 1 && !(u > 1)) return f % x.b === 0 ? { bultos: f / x.b, cu: x.b, unidades: f } : { bultos: 0, sueltas: f, unidades: f };
+    return { bultos: f, cu: u, unidades: u ? f * u : 0, falta: !u && f > 0 };
+  }
+  function totales() {
+    const t = { bultos: 0, sueltas: 0, unidades: 0, faltan: 0 };
+    datos.filas.forEach(x => { const c = contar(x); t.bultos += c.bultos; t.sueltas += c.sueltas || 0; t.unidades += c.unidades; if (c.falta) t.faltan++; });
+    return t;
+  }
+
+  // Lista de lo que dice la factura: se rehace con cada cambio de los productos.
+  function detalle() {
+    $('detalle').replaceChildren();
+    if (!datos.foto) return;
+    const el = (tag, t) => { const e = document.createElement(tag); if (t !== undefined) e.textContent = t; return e; };
+    const fila = (tag, ...c) => { const tr = el('tr'); tr.append(...c.map(t => el(tag, t))); return tr; };
+    const tabla = el('table'), cab = el('thead'), cuerpo = el('tbody'), pie = el('tfoot'), t = totales();
+    cab.append(fila('th', 'Producto', 'Bultos', 'Unidades'));
+    datos.filas.forEach(x => { const c = contar(x);
+      cuerpo.append(x.f === '' ? fila('td', x.n, '¿?', '¿?') : fila('td', x.n, c.sueltas ? 'sueltas' : c.bultos, c.falta ? '¿cuántas trae?' : c.sueltas || c.cu === 1 ? c.unidades : c.bultos + ' × ' + c.cu + ' = ' + c.unidades)); });
+    pie.append(fila('td', 'Total: ' + pl(datos.filas.length, 'producto'), t.bultos, t.unidades + (t.faltan ? ' o más' : '')));
+    tabla.append(el('caption', 'Lo que dice la factura'), cab, cuerpo, pie); $('detalle').append(tabla);
+    if (t.sueltas) $('detalle').append(Object.assign(el('p', 'Además de los bultos hay ' + pl(t.sueltas, 'unidad') + ' que no completan una caja.'), { className: 'ayuda' }));
+    if (t.faltan) $('detalle').append(Object.assign(el('p', 'En ' + pl(t.faltan, 'producto') + ' el nombre no dice cuántas unidades trae el bulto: escríbelo abajo.'), { className: 'ayuda' }));
+    if (datos.filas.every(x => x.f !== '')) $('leidos').value = datos.total ?? t.bultos;
+  }
+  window.alCalcular = () => { detalle(); veredicto(); };
+
   function veredicto() {
     const c = $('contados').value, l = $('leidos').value, v = $('veredicto');
     try { localStorage.setItem(CLAVE, c); } catch (e) {}
@@ -152,9 +187,14 @@
     if (c === '' || l === '') return;
     const d = +l - +c, caja = document.createElement('div'), b = document.createElement('b');
     caja.className = 'ver ' + (d === 0 ? 'si' : d > 0 ? 'no' : 'mas');
-    b.textContent = d === 0 ? '✓ Pedido completo' : d > 0 ? (d === 1 ? 'Falta 1' : 'Faltan ' + d) : (d === -1 ? 'Sobra 1' : 'Sobran ' + -d);
-    caja.append(b, d === 0 ? 'La factura dice ' + +l + ' y contaste ' + +c + '.'
+    b.textContent = d === 0 ? '✓ Pedido completo' : d > 0 ? (d === 1 ? 'Falta ' : 'Faltan ') + pl(d, 'bulto') : (d === -1 ? 'Sobra ' : 'Sobran ') + pl(-d, 'bulto');
+    caja.append(b, d === 0 ? 'La factura dice ' + pl(+l, 'bulto') + ' y contaste ' + pl(+c, 'bulto') + '.'
       : d > 0 ? 'No firmes sin anotarlo. Abajo puedes ver qué producto falta.' : 'Cuenta otra vez y avisa al proveedor.');
+    if (d === 0 && datos.foto && datos.filas.some(x => x.r === '' && x.f !== '')) {
+      const todos = document.createElement('button'); todos.textContent = 'Marcar ' + (datos.filas.length === 1 ? 'el producto' : 'los ' + datos.filas.length + ' productos') + ' como llegados';
+      todos.addEventListener('click', () => { datos.filas.forEach(x => { if (x.r === '') x.r = x.f; }); guardar(); pintar(); });
+      caja.append(document.createElement('br'), todos);
+    }
     v.append(caja);
   }
 
@@ -225,16 +265,16 @@
 
   // Pasa lo leído a la lista de productos de la app (datos, guardar y pintar están en factura.html).
   function mostrarLista({ prods, sueltos, comprobado }, total) {
-    const n = prods.length + sueltos.length, suma = prods.reduce((s, x) => s + x.f, 0);
+    const n = prods.length + sueltos.length;
     if (datos !== ejemplo && datos.filas.some(x => x.r !== '') && !confirm('¿Reemplazar los productos cargados por los de esta factura?')) return avisar('Leí la factura, pero dejé tu lista como estaba.');
     const fila = x => ({ n: x.n, f: x.f ?? '', r: '', p: x.p, a: '', u: x.u, b: x.b });
     datos.filas = empaques([...prods, ...sueltos]).map(fila);
+    datos.foto = true; datos.total = total?.n;
     guardar(); pintar();
-    if (!sueltos.length || total) $('leidos').value = total ? total.n : suma;
-    const cab = '✓ Leí ' + (n === 1 ? '1 producto' : n + ' productos') + (sueltos.length ? '' : ', ' + suma + ' en total') + '. ';
+    const cab = '✓ Leí ' + (n === 1 ? '1 producto' : n + ' productos') + (sueltos.length ? '' : ', ' + pl($('leidos').value === '' ? 0 : +$('leidos').value, 'bulto')) + '. ';
     if (sueltos.length) avisar(cab + 'En ' + (sueltos.length === 1 ? '1 no pude leer' : sueltos.length + ' no pude leer') + ' la cantidad: complétala abajo.', 'mal');
-    else if (comprobado) avisar(cab + 'Los importes suman igual que la factura, así que la lectura está completa. Ahora marca abajo lo que llegó.', 'bien');
-    else avisar(cab + 'No pude comprobar la suma: fíjate que no falte ningún producto. Después marca abajo lo que llegó.');
+    else if (comprobado) avisar(cab + 'Los importes suman igual que la factura, así que la lectura está completa. Escribe arriba los bultos que contaste.', 'bien');
+    else avisar(cab + 'No pude comprobar la suma: fíjate que no falte ningún producto. Después escribe arriba los bultos que contaste.');
     veredicto();
   }
 
@@ -264,4 +304,6 @@
   });
   try { $('contados').value = localStorage.getItem(CLAVE) || ''; } catch (e) {}
   ['contados', 'leidos'].forEach(id => $(id).addEventListener('input', veredicto));
+  $('nueva').addEventListener('click', () => { if (!datos.foto && datos.filas.length === 1 && !datos.filas[0].n) { $('contados').value = $('leidos').value = ''; veredicto(); } });
+  alCalcular();
 })();
