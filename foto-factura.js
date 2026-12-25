@@ -30,20 +30,30 @@
   document.head.append(estilo);
 
   const limpiar = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-  const entero = s => { const m = /^(\d{1,4})(?:[.,]0{1,2})?$/.exec(s.replace(/^[|\[(]+|[|\]),.;:]+$/g, '')); return m ? +m[1] : null; };
+  const entero = s => { const m = /^(\d{1,4})(?:[.,]0{1,2})?$/.exec(s.replace(/^[|\[(—–_.-]+|[|\]),.;:—–_-]+$/g, '')); return m ? +m[1] : null; };
 
   // Agrupa en renglones las palabras del lector: [{ text, bbox:{x0,y0,x1,y1} }].
-  function renglones(palabras) {
+  // Con porLinea respeta los renglones que ya armó el lector y solo une los pedazos de un mismo renglón.
+  function renglones(palabras, porLinea) {
     // "6/STELLA" o "12-PEPSI": el número es la cantidad, pegada al nombre por una raya.
     palabras = palabras.flatMap(p => {
-      const m = /^(\d{1,3})[^\w\s.,]+([A-Za-z].+)$/.exec(p.text.trim()); if (!m) return [p];
+      const m = /^(\d{1,3})(?:[^\w\sÀ-ú]+(?=\d?[A-Za-zÀ-ú]{3})|[^\w\s.,À-ú]+(?=[A-Za-zÀ-ú]))(.+)$/.exec(p.text.trim()); if (!m) return [p];
       const b = p.bbox, x = b.x0 + (b.x1 - b.x0) * m[1].length / p.text.trim().length;
-      return [{ text: m[1], bbox: { ...b, x1: x } }, { text: m[2], bbox: { ...b, x0: x } }];
+      return [{ line: p.line, text: m[1], bbox: { ...b, x1: x } }, { line: p.line, text: m[2], bbox: { ...b, x0: x } }];
     });
-    const ps = palabras.filter(p => p.text.trim()).map(p => ({ t: p.text.trim(), l: limpiar(p.text.trim()), ...p.bbox }))
+    const ps = palabras.filter(p => p.text.trim()).map(p => ({ r: p.line, t: p.text.trim().replace(/(\d)€(?=\d)/g, '$16'), l: limpiar(p.text.trim()), ...p.bbox }))
       .map(p => ({ ...p, cy: (p.y0 + p.y1) / 2, cx: (p.x0 + p.x1) / 2, h: p.y1 - p.y0 })).sort((a, b) => a.cy - b.cy);
     const filas = [];
-    for (const p of ps) {
+    if (porLinea) {
+      const g = new Map(), medio = l => l.map(p => p.cy).sort((a, b) => a - b)[l.length >> 1];
+      ps.forEach(p => g.set(p.r, [...(g.get(p.r) || []), p]));
+      for (const w of [...g.values()].sort((a, b) => b.length - a.length)) {
+        const cy = medio(w), h = w.map(p => p.h).sort((a, b) => a - b)[w.length >> 1];
+        const f = filas.filter(f => Math.abs(f.cy - cy) < Math.max(h, f.h) * 0.6 && !w.some(p => f.w.some(q => q.x0 < p.x1 - 4 && q.x1 > p.x0 + 4))).sort((a, b) => Math.abs(a.cy - cy) - Math.abs(b.cy - cy))[0];
+        if (f) f.w.push(...w); else filas.push({ cy, h, w });
+      }
+      filas.sort((a, b) => a.cy - b.cy);
+    } else for (const p of ps) {
       const f = filas[filas.length - 1];
       if (f && Math.abs(p.cy - f.cy) < Math.max(p.h, f.h) * 0.6) { f.w.push(p); f.cy = f.w.reduce((s, q) => s + q.cy, 0) / f.w.length; }
       else filas.push({ cy: p.cy, h: p.h, w: [p] });
@@ -56,7 +66,7 @@
   }
 
   const monto = s => {
-    s = s.replace(/^[$|]+|[|;:]+$/g, '');
+    s = s.replace(/^[$|]+|[|;:—–_-]+$/g, '').replace(/^(\d{4,}\.\d\d)\d$/, '$1');
     if (/^\d[\d.,]*[.,]\d{2}$/.test(s)) return +s.replace(/\D/g, '') / 100;
     return /^\d{1,3}([.,]\d{3})+$/.test(s) ? +s.replace(/\D/g, '') : null;
   };
@@ -66,12 +76,12 @@
     const prods = [], sueltos = [];
     // Columna de bultos o cantidad: sirve cuando hay descuentos y la cuenta importe ÷ precio no da entera.
     let col = null, uni = null;
-    for (const nombre of [/^(bultos?|bul|bts|cajas?)\W*(uni\w*\W*)?$/, /^(cant|cantidad)\W*$/]) {
+    for (const nombre of [/^([b8]ultos?|bul|bts|cajas?)\W*(uni\w*\W*)?$/, /^(cant|cantidad)\W*$/]) {
       if (col) break;
       for (const f of filas) {
         const c = f.w.length > 2 && f.w.find(p => nombre.test(p.l)); if (!c) continue;
         const junto = /uni/.test(c.l), an = Math.max((c.x1 - c.x0) * (junto ? 0.6 : 1), c.h * 3), u = f.w.find(p => /^\W*uni(d|dades)?\W*$/.test(p.l) && p.cx > c.cx);
-        col = { cx: junto ? c.x0 + (c.x1 - c.x0) * 0.35 : c.cx, an, cy: f.cy };
+        col = { bultos: !/^cant/.test(c.l), cx: junto ? c.x0 + (c.x1 - c.x0) * 0.35 : c.cx, an, cy: f.cy };
         if (junto || u) uni = { cx: junto ? c.x1 : u.cx };
         break;
       }
@@ -80,8 +90,10 @@
     const enColumna = f => {
       if (!col || f.cy <= col.cy) return null;
       const dist = p => Math.min(Math.abs(p.cx - col.cx), uni ? Math.abs(p.cx - uni.cx) : Infinity);
-      const c = f.w.filter(p => /^\W*\d{1,3}([.,]0+)?\W*$/.test(p.t) && entero(p.t) > 0 && dist(p) < col.an).sort((a, b) => dist(a) - dist(b))[0];
-      return c ? { k: entero(c.t), s: !!uni && Math.abs(c.cx - uni.cx) < Math.abs(c.cx - col.cx) } : null;
+      // En una columna de bultos, "1.7" o "1-/" es un 1 con una tilde de lapicera al lado.
+      const leer = t => entero(t) ?? (col.bultos && /^\W*(\d{1,2})[.,\-—–/]+\w?\W*$/.exec(t) || [])[1];
+      const c = f.w.map(p => ({ ...p, k: +(leer(p.t) || 0) })).filter(p => p.k > 0 && p.k < 1000 && dist(p) < col.an).sort((a, b) => dist(a) - dist(b))[0];
+      return c ? { k: c.k, s: !!uni && Math.abs(c.cx - uni.cx) < Math.abs(c.cx - col.cx) } : null;
     };
     for (const f of filas) {
       const m = f.w.map((p, i) => ({ i, v: monto(p.t) })).filter(x => x.v > 0), nums = f.w.map(p => entero(p.t));
@@ -105,8 +117,11 @@
       // Con columnas de descuento o impuestos, manda la cantidad impresa y no la cuenta.
       const imp = f.cy > (col?.cy ?? Infinity) && !/\b(sub ?total|total|neto|perc\w*|cae)\b/.test(f.l) ? enColumna(f) : null, plata = m.filter(x => x.v >= 100);
       if (imp && plata.length && (!hallado || (plata.length > 2 && imp.k !== hallado.f) || imp.s)) {
-        const ult = m[m.length - 1].v;
-        hallado = { f: imp.k, s: imp.s, impresa: true, p: Math.round(ult / imp.k * 100) / 100, importe: ult, hasta: plata[0].i };
+        const ult = m[m.length - 1].v, r = ult / plata[0].v;
+        // El importe tiene que parecerse a precio × bultos: si no, la cantidad está mal leída.
+        if (!imp.s && plata.length > 1 && (imp.k / r > 2.5 || imp.k / r < 0.4) && Math.round(r) >= 1 && Math.round(r) < 200) imp.k = Math.round(r);
+        if (imp.s && imp.k === 1 && r > 0.7) imp.s = false;
+        hallado = { f: imp.k, s: imp.s, impresa: true, p: Math.round(ult / imp.k * 100) / 100, importe: ult, hasta: plata[0].i, xf: f.w[m[m.length - 1].i].x1 };
       }
       const texto = (hasta, k) => {
         const sobra = t => /^(un|uni|unid|unidad|unidades|u|cj|cja|cajas?|bultos?)\.?$/i.test(t) || /^\d+[.,]0+$/.test(t) || /^(21|105|10[.,]5|27)[%489s]?$/i.test(t) || (k && /^\d+$/.test(t) && +t % k === 0);
@@ -117,27 +132,37 @@
       };
       if (hallado) {
         const n = texto(hallado.hasta, hallado.f);
-        if (n) prods.push({ n, f: hallado.f, p: hallado.p, importe: hallado.importe, cy: f.cy, s: hallado.s, impresa: hallado.impresa });
+        if (n) prods.push({ n, f: hallado.f, p: hallado.p, importe: hallado.importe, cy: f.cy, s: hallado.s, impresa: hallado.impresa, xf: hallado.xf });
       } else {
         // Precio e importe leídos pero sin cuenta exacta: hay que revisarlo a mano.
         const n = plata.length >= 2 && !/total|iva \d|perc|neto|dto|cae/.test(f.l) ? texto(plata[0].i) : '';
-        if (n) sueltos.push({ n, p: m[m.length - 2].v, cy: f.cy, h: f.h });
+        const r = col?.bultos && plata.length > 1 ? m[m.length - 1].v / plata[0].v : 0, k = Math.round(r);
+        // No se ve la cantidad, pero el importe es casi un múltiplo del precio del bulto.
+        if (n && k >= 1 && k < 30 && r / k > 0.78 && r / k < 1.22 && f.cy > col.cy) { const v = m[m.length - 1].v; prods.push({ n, f: k, p: Math.round(v / k * 100) / 100, importe: v, cy: f.cy, impresa: true, xf: f.w[m[m.length - 1].i].x1 }); }
+        else if (n) sueltos.push({ n, p: col ? '' : m[m.length - 2].v, i: m[m.length - 1].v, xf: f.w[m[m.length - 1].i].x1, cy: f.cy, h: f.h });
       }
     }
     if (!prods.length) return null;
+    // Si al renglón le falta el importe de la última columna, no lo reemplaza por el de otra.
+    const xs = [...prods, ...sueltos].map(x => x.xf).filter(Boolean).sort((a, b) => a - b), xm = xs[xs.length >> 1], ancho = Math.max(...filas.flatMap(f => f.w.map(p => p.x1)));
+    prods.forEach(x => { if (x.xf < xm - ancho * 0.05) { x.p = ''; x.importe = 0; x.sin = true; } });
+    sueltos.forEach(x => { if (x.xf < xm - ancho * 0.05) delete x.i; });
     return { prods, sueltos, filas, comprobado: cierra(prods, sueltos, filas) };
   }
 
+  // El último número del CUIT es de control: descarta los mal leídos.
+  const cuitBien = c => c.length === 11 && (11 - [5, 4, 3, 2, 7, 6, 5, 4, 3, 2].reduce((s, q, i) => s + q * c[i], 0) % 11) % 11 === +c[10];
+
   // Proveedor, número, CUIT y monto total de la boleta.
   function leerDatos(filas, prods) {
-    const ini = Math.min(...prods.map(x => x.cy)), fin = Math.max(...prods.map(x => x.cy)), d = { prov: '', num: '', cuit: '', monto: '' };
+    const ini = Math.min(...prods.map(x => x.cy)), fin = Math.max(...prods.map(x => x.cy)), d = { prov: '', num: '', cuit: '', monto: '', desc: '', iva: '', perc: '' };
     const linea = f => f.w.map(p => p.t).join(' ');
     let cliente = false; // desde la línea del cliente, el CUIT ya no es el del proveedor
     for (const f of filas.filter(f => f.cy < ini)) {
       const t = linea(f);
       d.num ||= (/(?:^|\D)(\d{4,5})\s?[-–—]\s?(\d{7,8})(?!\d)/.exec(t) || []).slice(1).join('-');
       if (/\b(sres?|senor(es)?|nombre|cliente|domicilio|direccion)\b/.test(f.l)) cliente = true;
-      if (!cliente) d.cuit ||= (/(?:^|\D)((?:20|23|24|27|30|33|34)[-–]?\d{8}[-–]?\d)(?!\d)/.exec(t) || ['', ''])[1].replace(/\D/g, '');
+      if (!cliente || /ing\.? ?brutos/.test(f.l)) { const c = (/(?:^|\D)((?:20|23|24|27|30|33|34)[-–]?\d{8}[-–]?\d)(?!\d)/.exec(t) || ['', ''])[1].replace(/\D/g, ''); if (cuitBien(c)) d.cuit ||= c; }
       if (!d.prov && !/\b(sres?|senor(es)?|nombre|cliente|domicilio|razon social)\b/.test(f.l)) {
         const m = /([A-ZÁÉÍÓÚÑ&][A-ZÁÉÍÓÚÑ&.' ]{2,40}?)\s+(S\.?\s?R\.?\s?L|S\.?\s?A\.?\s?S|S\.?\s?A|S\.?\s?C\.?\s?A)\.?(?=\s|$)/.exec(t);
         if (m) d.prov = m[1].split(' ').filter(w => w.length > 1 || w === '&' || w === 'Y').join(' ') + ' ' + m[2].replace(/[.\s]/g, '');
@@ -147,12 +172,23 @@
     const suma = prods.reduce((s, x) => s + x.importe, 0), total = Math.max(0, ...pies);
     // Un total menor que la suma, o más del doble, es una mala lectura: mejor dejarlo vacío.
     if (total >= suma * 0.98 && total <= suma * 2) d.monto = total;
+    // Descuento, IVA y percepciones del pie: solo se usan si la cuenta cierra con el total.
+    const pie = filas.filter(f => f.cy > fin + f.h * 0.6), clase = l => /^(desc|dto|bonif)/.test(l) ? 'desc' : /^i\.?v\.?a/.test(l) ? 'iva' : /^(perc|iibb|ibb|ii\.?bb|ret|internos|dgr|tasa)/.test(l) ? 'perc' : '';
+    const v = { desc: 0, iva: 0, perc: 0 }, usados = new Set();
+    pie.forEach((f, i) => f.w.forEach((p, j) => {
+      const c = clase(p.l); if (!c) return;
+      const sig = f.w.slice(j + 1), corte = sig.findIndex(q => clase(q.l) && clase(q.l) !== c || /total|neto/.test(q.l));
+      const libre = q => monto(q.t) > 0 && !usados.has(q);
+      const q = (corte < 0 ? sig : sig.slice(0, corte)).find(libre) || (f.w.some(q => monto(q.t) > 0) ? null : pie.slice(i + 1, i + 3).flatMap(g => g.w).find(q => libre(q) && q.x0 < p.x1 + p.h && q.x1 > p.x0 - p.h));
+      if (q) { usados.add(q); v[c] += monto(q.t); }
+    }));
+    if (d.monto && usados.size && Math.abs(suma - v.desc + v.iva + v.perc - d.monto) <= prods.length * 0.01 + 0.05) for (const c in v) if (v[c]) d[c] = Math.round(v[c] * 100) / 100;
     return d;
   }
 
   // La lectura está completa si los importes suman el subtotal, o el total con sus impuestos.
   function cierra(prods, sueltos, filas) {
-    if (sueltos.length || prods.length < 2) return false;
+    if (sueltos.length || prods.length < 2 || prods.some(x => x.sin)) return false;
     const suma = prods.reduce((s, x) => s + x.importe, 0), margen = prods.length * 0.01 + 0.02;
     // Solo cuenta lo que está debajo del último producto: así un renglón salteado no pasa por impuesto.
     const fin = Math.max(...prods.map(x => x.cy));
@@ -169,6 +205,14 @@
 
   // Junta dos lecturas de la misma foto: una puede tener el renglón que a la otra le faltó.
   function juntar(a, b) {
+    // Con cantidades impresas, cada renglón se completa con lo que leyó mejor la otra pasada (las dos ven la misma hoja).
+    if ([...a.prods, ...b.prods].some(x => x.impresa)) {
+      const cerca = (x, l) => l.find(y => Math.abs(y.cy - x.cy) < 14), todos = [...a.prods, ...b.prods.filter(x => !cerca(x, a.prods))];
+      const prods = todos.map(x => { const y = x.sin && cerca(x, b.prods), z = y && !y.sin ? { ...y, n: x.n } : x, i = z.sin && cerca(z, [...a.sueltos, ...b.sueltos].filter(q => q.i))?.i;
+        return i ? { ...z, p: Math.round(i / z.f * 100) / 100, importe: i, sin: false } : z; }).sort((x, y) => x.cy - y.cy);
+      const sueltos = [...a.sueltos, ...b.sueltos.filter(x => !cerca(x, a.sueltos))].filter(x => !cerca(x, prods));
+      return { prods, sueltos, filas: a.filas, otras: b.filas, comprobado: cierra(prods, sueltos, a.filas) || cierra(prods, sueltos, b.filas) };
+    }
     const libres = a.prods.map(x => x.importe), nuevos = b.prods.filter(x => { const i = libres.findIndex(v => Math.abs(v - x.importe) < 0.02); if (i >= 0) libres.splice(i, 1); return i < 0; });
     const prods = [...a.prods, ...nuevos].sort((x, y) => x.cy - y.cy);
     const sueltos = a.sueltos.filter(x => !nuevos.some(y => Math.abs(y.cy - x.cy) < x.h));
@@ -235,6 +279,7 @@
     if (t.faltan) $('detalle').append(Object.assign(el('p', 'En ' + pl(t.faltan, 'producto') + ' el nombre no dice cuántas unidades trae el bulto: escríbelo abajo.'), { className: 'ayuda' }));
     if (datos.filas.every(x => x.f !== '')) $('leidos').value = datos.total ?? t.bultos;
   }
+  window.contarFila = contar;
   window.sueltasBoleta = () => datos.foto ? totales().sueltas : 0;
   window.alCalcular = () => { detalle(); veredicto(); if (window.alCambiar) alCambiar(); };
 
@@ -247,7 +292,7 @@
     caja.className = 'ver ' + (d === 0 ? 'si' : d > 0 ? 'no' : 'mas');
     b.textContent = d === 0 ? '✓ Pedido completo' : d > 0 ? (d === 1 ? 'Falta ' : 'Faltan ') + pl(d, 'bulto') : (d === -1 ? 'Sobra ' : 'Sobran ') + pl(-d, 'bulto');
     caja.append(b, d === 0 ? 'La factura dice ' + pl(+l, 'bulto') + ' y contaste ' + pl(+c, 'bulto') + '.'
-      : d > 0 ? 'No firmes sin anotarlo. Abajo puedes ver qué producto falta.' : 'Cuenta otra vez y avisa al proveedor.');
+      : d > 0 ? 'No firmes sin anotarlo. Abajo, en “¿Llegó todo?”, marca qué faltó.' : 'Cuenta otra vez y avisa al proveedor.');
     if (d === 0 && datos.foto && datos.filas.some(x => x.r === '' && x.f !== '')) {
       const todos = document.createElement('button'); todos.textContent = 'Marcar ' + (datos.filas.length === 1 ? 'el producto' : 'los ' + datos.filas.length + ' productos') + ' como llegados';
       todos.addEventListener('click', () => { datos.filas.forEach(x => { if (x.r === '') x.r = x.f; }); guardar(); pintar(); });
@@ -256,23 +301,99 @@
     v.append(caja);
   }
 
+  const lienzo = (a, b) => { const c = document.createElement('canvas'); c.width = a; c.height = b; return c; };
   async function preparar(archivo, giro = 0) {
     const img = await createImageBitmap(archivo, { imageOrientation: 'from-image' });
-    const k = Math.min(3, 2200 / Math.max(img.width, img.height));
+    const k = Math.min(3, 2400 / Math.max(img.width, img.height));
     const w = Math.round(img.width * k), h = Math.round(img.height * k), de = giro % 180 !== 0;
-    const lienzo = (a, b) => { const c = document.createElement('canvas'); c.width = a; c.height = b; return c; };
     const c = de ? lienzo(h, w) : lienzo(w, h), x = c.getContext('2d', { willReadFrequently: true });
-    x.translate(c.width / 2, c.height / 2); x.rotate(giro * Math.PI / 180); x.drawImage(img, -w / 2, -h / 2, w, h); x.setTransform(1, 0, 0, 1, 0, 0);
-    // Fondo borroso para compensar sombras.
+    x.imageSmoothingQuality = 'high'; x.translate(c.width / 2, c.height / 2); x.rotate(giro * Math.PI / 180); x.drawImage(img, -w / 2, -h / 2, w, h); x.setTransform(1, 0, 0, 1, 0, 0);
+    // Fondo borroso para compensar sombras y el color de la luz.
     const p = lienzo(Math.max(1, c.width >> 5), Math.max(1, c.height >> 5)), px = p.getContext('2d'); px.imageSmoothingQuality = 'high'; px.drawImage(c, 0, 0, p.width, p.height);
     const f = lienzo(c.width, c.height), fx = f.getContext('2d', { willReadFrequently: true }); fx.imageSmoothingQuality = 'high'; fx.drawImage(p, 0, 0, c.width, c.height);
     const a = x.getImageData(0, 0, c.width, c.height), z = fx.getImageData(0, 0, c.width, c.height).data, d = a.data;
     for (let i = 0; i < d.length; i += 4) {
-      const g = (d[i] * 3 + d[i + 1] * 6 + d[i + 2]) / 10, q = (z[i] * 3 + z[i + 1] * 6 + z[i + 2]) / 10;
-      d[i] = d[i + 1] = d[i + 2] = Math.min(255, g / Math.max(q, 20) * 225);
+      const r = d[i] / Math.max(z[i], 20), g = d[i + 1] / Math.max(z[i + 1], 20), b = d[i + 2] / Math.max(z[i + 2], 20);
+      // La tinta de lapicera es de color y lo impreso es negro: se borran tildes, cruces y firmas.
+      const tinta = TINTA && Math.max(r, g, b) - Math.min(r, g, b) > TINTA;
+      d[i] = d[i + 1] = d[i + 2] = tinta ? 235 : Math.min(255, (r * 3 + g * 6 + b) / 10 * 225);
     }
     x.putImageData(a, 0, 0);
     return c;
+  }
+  const TINTA = 0.2;
+
+  // Papel doblado o foto inclinada: mide hacia dónde bajan los renglones en cada zona y devuelve la función que los endereza.
+  function medirCurva(c) {
+    const W = c.width, H = c.height, d = c.getContext('2d').getImageData(0, 0, W, H).data, pts = [];
+    const oscuro = (x, y) => d[(y * W + x) * 4] < 120, L = 24, cols = Math.ceil(W / L), dens = new Float32Array(cols * Math.ceil(H / L));
+    for (let y = 0; y < H; y += 2) for (let x = 0; x < W; x += 2) if (oscuro(x, y)) dens[(y / L | 0) * cols + (x / L | 0)] += 4 / L / L;
+    // Las zonas muy llenas son la mesa, un logo o un código QR, no texto.
+    for (let y = 0; y < H; y += 2) for (let x = 0; x < W; x += 3) if (oscuro(x, y) && dens[(y / L | 0) * cols + (x / L | 0)] < 0.45) pts.push([x, y]);
+    if (pts.length < 2000) return null;
+    if (pts.length > 60000) { const k = Math.ceil(pts.length / 60000 * 100) / 100; let j = 0; for (let i = 0; i < pts.length; i += k) pts[j++] = pts[i | 0]; pts.length = j; }
+    const nitidez = (ps, f) => { const h = new Float32Array((H >> 1) + 400); for (const p of ps) { const y = (f(p) >> 1) + 200; if (y >= 0 && y < h.length) h[y]++; } let s = 0; for (let k = 1; k < h.length; k++) s += (h[k] - h[k - 1]) ** 2; return s; };
+    const base = (x, y) => { const u = 2 * x - 1, v = 2 * y - 1; return [u, u * u, u ** 3, u ** 4, u * v, u * u * v, u ** 3 * v, u * v * v]; };
+    const der = (x, y) => { const u = 2 * x - 1, v = 2 * y - 1; return [1, 2 * u, 3 * u * u, 4 * u ** 3, v, 2 * u * v, 3 * u * u * v, v * v].map(q => q * 2); };
+    const medir = (NX, NY, tw, th, lim, paso, g) => {
+      const zonas = [], q = g ? pts.map(p => [p[0], g(p)]) : pts;
+      for (let i = 0; i < NX; i++) for (let j = 0; j < NY; j++) {
+        const cx = (i + 0.5) / NX * W, cy = (j + 0.5) / NY * H, ps = q.filter(p => Math.abs(p[0] - cx) < tw * W / 2 && Math.abs(p[1] - cy) < th * H / 2);
+        if (ps.length < 250) continue;
+        const v = []; for (let m = -lim; m <= lim + 1e-6; m += paso) v.push([nitidez(ps, p => p[1] - m * (p[0] - cx)), m]);
+        const orden = v.map(q => q[0]).sort((a, b) => a - b), top = v.reduce((a, b) => b[0] > a[0] ? b : a), fuerza = top[0] / orden[orden.length >> 1];
+        if (fuerza > 1.25) zonas.push({ x: cx / W, y: cy / H, f: der(cx / W, cy / H), t: top[1] * W / H, w: 1, g: Math.min(3, fuerza - 1) });
+      }
+      return zonas;
+    };
+    const zonas = medir(14, 7, 0.115, 0.215, 0.24, 0.008);
+    if (zonas.length < 10) return null;
+    const n = 8; let k = Array(n).fill(0);
+    for (let v = 0; v < 8; v++) {
+      const A = Array.from({ length: n }, (_, i) => Array.from({ length: n + 1 }, (_, j) => (i === j ? 0.02 : 0)));
+      for (const p of zonas) for (let i = 0; i < n; i++) { for (let j = 0; j < n; j++) A[i][j] += p.w * p.g * p.f[i] * p.f[j]; A[i][n] += p.w * p.g * p.f[i] * p.t; }
+      for (let i = 0; i < n; i++) { let m = i; for (let r = i + 1; r < n; r++) if (Math.abs(A[r][i]) > Math.abs(A[m][i])) m = r; [A[i], A[m]] = [A[m], A[i]];
+        for (let r = 0; r < n; r++) if (r !== i) { const q = A[r][i] / A[i][i]; for (let j = i; j <= n; j++) A[r][j] -= q * A[i][j]; } }
+      k = A.map((r, i) => r[n] / r[i]);
+      zonas.forEach(p => { const e = Math.abs(p.f.reduce((s, q, i) => s + q * k[i], 0) - p.t) / 0.025; p.w = 1 / (1 + e * e); });
+    }
+    // Ajuste fino: mueve cada coeficiente mientras los renglones de toda la hoja queden más nítidos.
+    const pocos = pts.filter((_, i) => i % Math.ceil(pts.length / 25000) === 0), S = (x, y, c = k) => base(x, y).reduce((s, q, i) => s + q * c[i], 0);
+    const nota = c => nitidez(pocos, p => { const x = p[0] / W, y = p[1] / H; return (y - S(x, y - S(x, y, c), c)) * H; });
+    let mejor = nota(k);
+    for (let paso = 0.004; paso > 0.0004; paso /= 2) for (let v = 0; v < 2; v++) for (let i = 0; i < n; i++) for (const z of [paso, -paso]) {
+      const c = k.slice(); c[i] += z; const q = nota(c); if (q > mejor) { mejor = q; k = c; }
+    }
+    // Lo que queda son arrugas chicas: se corrigen zona por zona.
+    let F = (x, y) => S(x, y);
+    for (let v = 0; v < 2; v++) {
+      const antes = F, z = medir(22, 8, 0.09, 0.2, 0.07, 0.0035, p => { const x = p[0] / W, y = p[1] / H; return (y - antes(x, y - antes(x, y))) * H; }), M = 44, N = 16, g = [];
+      if (z.length < 20) break;
+      for (let j = 0; j <= N; j++) {
+        const fila = [0]; let ant = 0;
+        for (let i = 0; i <= M; i++) {
+          let a = 0, b = 0.3; for (const q of z) { const k = q.g * Math.exp(-(((q.x - i / M) / 0.035) ** 2 + ((q.y - j / N) / 0.09) ** 2) / 2); a += k * q.t; b += k; }
+          if (i) fila.push(fila[i - 1] + (a / b + ant) / 2 / M); ant = a / b;
+        }
+        g.push(fila.map(q => q - fila[M >> 1]));
+      }
+      const R = (x, y) => { const u = Math.min(M - 1e-6, Math.max(0, x * M)), t = Math.min(N - 1e-6, Math.max(0, y * N)), i = u | 0, j = t | 0, p = u - i, q = t - j;
+        return (g[j][i] * (1 - p) + g[j][i + 1] * p) * (1 - q) + (g[j + 1][i] * (1 - p) + g[j + 1][i + 1] * p) * q; };
+      F = (x, y) => { const r = R(x, y); return r + antes(x, y + r); };
+    }
+    return [0.1, 0.25, 0.75, 0.9].some(x => Math.abs(F(x, 0.4)) * H > 6) ? F : null;
+  }
+  function enderezar(c, S) {
+    const W = c.width, H = c.height, o = lienzo(W, H), x = o.getContext('2d'), a = c.getContext('2d').getImageData(0, 0, W, H).data, s = x.createImageData(W, H), d = s.data, paso = 16;
+    for (let X = 0; X < W; X++) for (let Y0 = 0; Y0 < H; Y0 += paso) {
+      const s0 = S(X / W, Y0 / H) * H, s1 = S(X / W, (Y0 + paso) / H) * H;
+      for (let q = 0; q < paso && Y0 + q < H; q++) {
+        const y = Y0 + q + s0 + (s1 - s0) * q / paso, e = Math.floor(y), r = y - e, i = ((Y0 + q) * W + X) * 4;
+        const v = e < 0 || e >= H - 1 ? 255 : a[(e * W + X) * 4] * (1 - r) + a[((e + 1) * W + X) * 4] * r;
+        d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255;
+      }
+    }
+    x.putImageData(s, 0, 0); return o;
   }
 
   let motor;
@@ -325,18 +446,20 @@
   // Si la foto no se pudo leer, no deja a la vista los productos de la boleta anterior.
   function sinLectura() {
     if (!datos.foto) return;
-    Object.assign(datos, { foto: false, filas: [vacia()], prov: '', num: '', cuit: '', monto: '', total: undefined });
+    datos = { prov: '', num: '', filas: [vacia()] }; if (window.alLeerBoleta) alLeerBoleta();
     guardar(); pintar();
   }
 
   // Pasa lo leído a la lista de productos de la app (datos, guardar y pintar están en factura.html).
-  function mostrarLista({ prods, sueltos, filas, comprobado }, total) {
+  function mostrarLista({ prods, sueltos, filas, otras, comprobado }, total) {
     const n = prods.length + sueltos.length;
     if (datos !== ejemplo && datos.filas.some(x => x.r !== '') && !confirm('¿Reemplazar los productos cargados por los de esta factura?')) return avisar('Leí la factura, pero dejé tu lista como estaba.');
-    const fila = x => ({ n: x.n, f: x.f ?? '', r: '', p: x.p, a: '', u: x.u, b: x.b, s: x.s });
+    const fila = x => ({ i: x.i, n: x.n, f: x.f ?? '', r: '', p: x.p, a: '', u: x.u, b: x.b, s: x.s });
     datos = { filas: empaques([...prods, ...sueltos]).map(fila) };
-    const d = leerDatos(filas, prods);
-    Object.assign(datos, { foto: true, total: total?.n, prov: d.prov, num: d.num, cuit: d.cuit, monto: d.monto, comprobado });
+    const d = leerDatos(filas, prods), d2 = otras ? leerDatos(otras, prods) : {};
+    if (/-\d{8}$/.test(d2.num || '') && !/-\d{8}$/.test(d.num)) d.num = d2.num;
+    for (const k of ['prov', 'num', 'cuit', 'monto']) d[k] ||= d2[k] || '';
+    Object.assign(datos, { foto: true, total: total?.n, prov: d.prov, num: d.num, cuit: d.cuit, monto: d.monto, desc: d.desc, iva: d.iva, perc: d.perc, comprobado, final: [...filas, ...(otras || [])].some(f => /(precio|importe) final/.test(f.l)) });
     if (window.alLeerBoleta) alLeerBoleta();
     guardar(); pintar();
     const cab = '✓ Leí ' + (n === 1 ? '1 producto' : n + ' productos') + (sueltos.length ? '' : ', ' + pl($('leidos').value === '' ? 0 : +$('leidos').value, 'bulto') + (totales().sueltas ? ' y ' + pl(totales().sueltas, 'unidad') + (totales().sueltas === 1 ? ' suelta' : ' sueltas') : '')) + '. ';
@@ -354,13 +477,17 @@
     avisar('Preparando el lector… la primera vez descarga unos 6 MB.');
     try {
       const w = await cargarMotor();
-      let r = null, lista = null, varias = 0;
+      let r = null, lista = null, varias = 0, curva = {};
       for (const [giro, modo] of [[0, '3'], [0, '6'], [90, '3'], [270, '3']]) {
         await w.setParameters({ tessedit_pageseg_mode: modo });
-        const { data } = await w.recognize(await preparar(archivo, giro), { rotateAuto: true });
-        const filas = renglones(data.words || []);
+        let hoja = await preparar(archivo, giro); curva[giro] ??= medirCurva(hoja) || 0;
+        if (curva[giro]) hoja = enderezar(hoja, curva[giro]);
+        const { data } = await w.recognize(hoja, { rotateAuto: !curva[giro] });
+        // Dos formas de armar los renglones: queda la que encuentra más productos completos.
+        const [mejor] = [false, true].map(q => renglones(data.words || [], q)).map(filas => { const l = leerProductos(filas); return { filas, l, v: !l ? 0 : l.comprobado ? 1e6 : l.prods.filter(x => !x.sin).length * 10 - l.sueltos.length - l.prods.filter(x => x.sin).length }; }).sort((a, b) => b.v - a.v);
+        const filas = mejor.filas;
         varias = Math.max(varias, new Set(filas.filter(f => /factura/.test(f.l)).map(f => (/(?:^|\D)(\d{4,5}[-–—]\d{8})(?!\d)/.exec(f.w.map(p => p.t).join(' ').replace(/\s?([-–—])\s?/g, '$1')) || [])[1]).filter(Boolean)).size, filas.filter(f => /descripcion/.test(f.l) && /precio|importe|subtotal/.test(f.l)).length);
-        const nueva = leerProductos(filas), total = buscarBultos(filas, !!nueva);
+        const nueva = mejor.l, total = buscarBultos(filas, !!nueva);
         // Si los importes no suman igual que la factura, una segunda lectura puede completar lo que faltó.
         if (nueva) lista = !lista || nueva.comprobado ? nueva : juntar(lista, nueva);
         r ||= total;
