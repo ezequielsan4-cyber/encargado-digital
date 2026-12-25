@@ -39,13 +39,15 @@
   .btn2 { display:block; width:100%; text-align:center; text-decoration:none; font-weight:800; background:#16a34a; color:#fff; border-radius:10px; padding:12px; margin-top:8px; }
   .nueva { width:100%; background:none; color:#555; text-decoration:underline; margin-top:8px; }
   h3 { margin:20px 0 8px; }
+  .todo { background:#dcfce7; color:#14532d; font-weight:700; padding:8px 12px; margin-left:auto; }
+  [hidden] { display:none !important; }
 </style>
 </head>
 <body>
 <header><span class="logo">ED</span><h1>Encargado Digital</h1></header>
 <main>
   <h2>¿Llegó todo lo que te cobran?</h2>
-  <p class="sub">Carga lo que dice la factura y lo que contaste. Hazlo antes de firmar.</p>
+  <p class="sub">Sácale una foto a la factura y marca lo que llegó. Hazlo antes de firmar.</p>
   <section class="card" id="foto"></section>
   <h3>Control producto por producto</h3>
   <div class="total" id="caja" aria-live="polite">
@@ -107,6 +109,7 @@
       card.className = 'card ' + e.color;
       const chip = card.querySelector('.chip');
       chip.textContent = e.chip; chip.style.background = e.color ? '' : '#888';
+      card.querySelector('.todo').hidden = x.f === '' || x.r !== '';
       card.querySelector('.dif').textContent = e.de > 0 ? 'Reclama ' + plata(e.de) : '';
       total += e.de;
       if (e.color === 'rojo') { rojos++; lineas.push('- ' + (x.n || 'Producto ' + (i + 1)) + ': ' + e.partes.join('; ') + '. Diferencia: ' + plata(e.de)); }
@@ -148,7 +151,9 @@
       const chip = document.createElement('span'); chip.className = 'chip';
       const del = document.createElement('button'); del.className = 'del'; del.textContent = '✕'; del.setAttribute('aria-label', 'Quitar producto');
       del.addEventListener('click', () => { datos.filas.splice(i, 1); if (!datos.filas.length) datos.filas.push(vacia()); guardar(); pintar(); });
-      res.append(chip, dif, del);
+      const todo = document.createElement('button'); todo.className = 'todo'; todo.textContent = '✓ Llegó completo';
+      todo.addEventListener('click', () => { x.r = x.f; guardar(); pintar(); });
+      res.append(chip, dif, todo, del);
       card.append(campo(x, 'n', 'Producto', i), g1, g2, res);
       return card;
     }));
@@ -165,6 +170,6 @@
   });
   pintar();
 </script>
-<script src="foto-factura.js"></script>
+<script src="foto-factura.js?v=2"></script>
 </body>
 </html>
