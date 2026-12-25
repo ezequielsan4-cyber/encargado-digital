@@ -380,8 +380,8 @@
     }
     // Ajuste fino: mueve cada coeficiente mientras los renglones de toda la hoja queden más nítidos.
     const S = (x, y, c = k) => { const u = 2 * x - 1, v = 2 * y - 1; return u * (c[0] + u * (c[1] + u * (c[2] + u * c[3])) + v * (c[4] + u * (c[5] + u * c[6]) + v * c[7])); };
-    const pocos = pts.filter((_, i) => i % Math.ceil(pts.length / 26000) === 0).map(p => { const y = p[1] / H; return { y: p[1], b: base(p[0] / W, y - S(p[0] / W, y)) }; });
-    const nota = c => nitidez(pocos, p => { const b = p.b; return p.y - (b[0] * c[0] + b[1] * c[1] + b[2] * c[2] + b[3] * c[3] + b[4] * c[4] + b[5] * c[5] + b[6] * c[6] + b[7] * c[7]) * H; });
+    const pocos = pts.filter((_, i) => i % Math.ceil(pts.length / 25000) === 0);
+    const nota = c => nitidez(pocos, p => { const x = p[0] / W, y = p[1] / H; return (y - S(x, y - S(x, y, c), c)) * H; });
     let mejor = nota(k);
     for (let paso = 0.004; paso > 0.0004; paso /= 2) for (let v = 0; v < 2; v++) for (let i = 0; i < n; i++) for (const z of [paso, -paso]) {
       const c = k.slice(); c[i] += z; const q = nota(c); if (q > mejor) { mejor = q; k = c; }
