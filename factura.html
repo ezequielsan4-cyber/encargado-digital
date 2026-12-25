@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Control de factura | Encargado Digital</title>
-<meta name="description" content="App gratis: compara lo que dice la factura con lo que llegó, mira cuánto te cobraron de más y copia el mensaje para reclamar.">
+<meta name="description" content="App gratis: sácale una foto a la boleta del proveedor, marca lo que faltó y envía el mensaje con el total justo.">
 <style>
   :root { --ama:#FFD400; --neg:#111; --gris:#f4f4f2; --rojo:#dc2626; --verde:#16a34a; --nar:#d97706; }
   * { box-sizing:border-box; }
@@ -15,19 +15,11 @@
   main { max-width:520px; margin:0 auto; padding:18px 14px 40px; }
   h2 { font-size:1.5rem; margin:4px 0; }
   p.sub { margin:0 0 14px; color:#555; }
-  .total { background:var(--neg); color:#fff; border-radius:14px; padding:16px; text-align:center; margin-bottom:14px; }
-  .total .n { font-size:2.6rem; font-weight:900; color:var(--ama); }
-  .total small { display:block; color:#ccc; }
-  .card { background:#fff; border-radius:12px; padding:12px; margin-bottom:10px; border-left:8px solid #ccc; }
-  .card.rojo { border-color:var(--rojo); } .card.nar { border-color:var(--nar); } .card.verde { border-color:var(--verde); }
+  .card { background:#fff; border-radius:12px; padding:12px; margin-bottom:10px; }
   .fila { display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; margin-top:8px; }
   label { font-size:.75rem; color:#555; display:block; }
   input { width:100%; font-size:1.05rem; padding:8px; border:2px solid #ddd; border-radius:8px; }
   input.falta { border-color:var(--rojo); background:#fef2f2; }
-  input.nombre { font-weight:700; }
-  .res { margin-top:8px; font-weight:700; display:flex; justify-content:space-between; align-items:center; gap:8px; }
-  .chip { padding:3px 8px; border-radius:20px; color:#fff; font-size:.8rem; white-space:nowrap; }
-  .rojo .chip { background:var(--rojo); } .nar .chip { background:var(--nar); } .verde .chip { background:var(--verde); }
   button { font:inherit; border:0; border-radius:10px; padding:12px; cursor:pointer; }
   .add { width:100%; background:var(--ama); font-weight:800; font-size:1rem; }
   .del { background:none; color:#999; padding:2px 6px; font-size:1.1rem; }
@@ -35,14 +27,11 @@
   footer { text-align:center; color:#777; font-size:.85rem; margin-top:24px; }
   footer a { color:#111; }
   .dos { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:8px; }
-  .total.ok .n { color:#4ade80; }
   .msg { width:100%; min-height:150px; font:inherit; font-size:.95rem; padding:10px; border:2px solid #ddd; border-radius:10px; }
   .btn2 { display:block; width:100%; text-align:center; text-decoration:none; font-weight:800; background:#16a34a; color:#fff; border-radius:10px; padding:12px; margin-top:8px; }
   .nueva { width:100%; background:none; color:#555; text-decoration:underline; margin-top:8px; }
-  summary { cursor:pointer; font-weight:800; padding:4px 0; } #porProducto[open] summary { margin-bottom:12px; }
+  summary { cursor:pointer; font-weight:800; padding:4px 0; }
   h3 { margin:20px 0 8px; }
-  .todo { background:#dcfce7; color:#14532d; font-weight:700; padding:8px 12px; margin-left:auto; }
-  .und { align-self:end; font-weight:700; font-size:.95rem; padding-bottom:6px; }
   [hidden] { display:none !important; }
 </style>
 </head>
@@ -50,155 +39,28 @@
 <header><span class="logo">ED</span><h1>Encargado Digital</h1></header>
 <main>
   <h2>¿Llegó todo lo que te cobran?</h2>
-  <p class="sub">Sácale una foto a la factura y marca lo que llegó. Hazlo antes de firmar.</p>
+  <p class="sub">Sácale una foto a la boleta, marca si faltó algo y envía el mensaje. Hazlo antes de firmar.</p>
   <section class="card" id="foto"></section>
   <section class="card" id="recepcion"></section>
-  <details class="card" id="porProducto"><summary>Control producto por producto (opcional)</summary>
-  <div class="total" id="caja" aria-live="polite">
-    <small>Te cobraron de más</small>
-    <div class="n" id="total">$0</div>
-    <small id="resumen"></small>
-  </div>
-  <div class="dos" style="margin-bottom:12px">
-    <div><label for="prov">✏️ Proveedor *</label><input id="prov" placeholder="se lee de la factura"></div>
-    <div><label for="num">✏️ Número de factura *</label><input id="num" placeholder="se lee de la factura"></div>
-  </div>
-  <div id="lista"></div>
-  <button class="add" id="add">+ Agregar producto</button>
-  <section id="reclamo">
-    <h3>Mensaje para reclamar</h3>
-    <textarea class="msg" id="msg" readonly aria-label="Mensaje para reclamar"></textarea>
-    <button class="add" id="copiar">Copiar mensaje</button>
-    <a class="btn2" id="wa" target="_blank" rel="noopener">Enviar por WhatsApp</a>
-  </section>
-  <p class="ayuda">🟢 coincide · 🟠 llegó de más, avisa al proveedor · 🔴 falta mercadería o el precio es más alto que el acordado.</p>
-  </details>
   <button class="nueva" id="nueva">Empezar otra recepción</button>
   <footer>Hecho por <a href="https://www.youtube.com/@EncargadoDigital">@EncargadoDigital</a>. Los datos quedan solo en tu teléfono.</footer>
 </main>
 <script>
   const CLAVE = 'ed-control-factura';
   const $ = id => document.getElementById(id);
-  const ejemplo = { prov: '', num: '', filas: [
-    { n: 'Gaseosa 2,25 L x6', f: 12, r: 11, p: 18000, a: '', u: 6 },
-    { n: 'Fideos 500 g x20', f: 5, r: 5, p: 14000, a: '', u: 20 },
-    { n: 'Leche 1 L x12', f: 8, r: 8, p: 15500, a: '', u: 12 }
-  ] };
-  const vacia = () => ({ n: '', f: '', r: '', p: '', a: '', u: '' });
+  const vacia = () => ({ prov: '', num: '', monto: '', filas: [] });
   let datos;
-  try { datos = JSON.parse(localStorage.getItem(CLAVE)) || ejemplo; } catch (e) { datos = ejemplo; }
+  try { datos = JSON.parse(localStorage.getItem(CLAVE)); } catch (e) {}
+  if (!datos || !(datos.foto || datos.monto)) datos = vacia();
+  datos.filas = datos.filas.filter(x => x.n);
   const guardar = () => { try { localStorage.setItem(CLAVE, JSON.stringify(datos)); } catch (e) {} };
-  const plata = n => '$' + String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
   const num = v => Math.max(0, parseFloat(v) || 0);
-  const cant = n => String(Math.round(n * 1000) / 1000).replace('.', ',');
-
-  // Sin cantidad recibida la fila queda pendiente: no se cuenta como faltante.
-  function revisar(x) {
-    if (x.f === '' || x.r === '' || x.p === '') return { color: '', chip: 'sin contar', de: 0, partes: [] };
-    const f = num(x.f), r = num(x.r), p = num(x.p), a = x.a === '' ? p : num(x.a);
-    const falta = Math.max(0, f - r), extra = Math.max(0, p - a);
-    const de = falta * p + Math.min(f, r) * extra;
-    const partes = [];
-    if (falta) partes.push('facturaron ' + cant(f) + ' y llegaron ' + cant(r));
-    if (extra) partes.push('precio facturado ' + plata(p) + ', acordado ' + plata(a));
-    if (de > 0) return { color: 'rojo', chip: falta ? (falta === 1 ? 'falta 1' : 'faltan ' + cant(falta)) : 'precio más alto', de, partes };
-    if (r > f) return { color: 'nar', chip: 'llegó de más', de: 0, partes };
-    return { color: 'verde', chip: 'coincide', de: 0, partes };
-  }
-
-  // u: unidades que trae cada bulto facturado. b: unidades por bulto cuando la factura cobra por unidad.
-  function unidades(x, v) {
-    if (v === '' || x.u === '' || x.u === undefined) return '';
-    const c = num(v), u = num(x.u), pl = (n, s) => cant(n) + ' ' + s + (n === 1 ? '' : s === 'unidad' ? 'es' : 's');
-    if (u > 1) return pl(c, 'bulto') + ' × ' + cant(u) + ' = ' + pl(c * u, 'unidad');
-    if (x.b > 1) return pl(c, 'unidad') + (c && c % x.b === 0 ? ' = ' + pl(c / x.b, 'bulto') + ' × ' + x.b : ' (el bulto trae ' + x.b + ')');
-    return pl(c, 'unidad');
-  }
-
-  function calcular() {
-    let total = 0, rojos = 0, pend = 0, bien = 0;
-    const lineas = [];
-    datos.filas.forEach((x, i) => {
-      const e = revisar(x), card = $('lista').children[i];
-      card.className = 'card ' + e.color;
-      const chip = card.querySelector('.chip');
-      chip.textContent = e.chip; chip.style.background = e.color ? '' : '#888';
-      card.querySelector('.todo').hidden = x.f === '' || x.r !== '';
-      card.querySelector('.dif').textContent = e.de > 0 ? 'Reclama ' + plata(e.de) : '';
-      total += e.de;
-      if (e.color === 'rojo') { rojos++; lineas.push('- ' + (x.n || 'Producto ' + (i + 1)) + ': ' + e.partes.join('; ') + '. Diferencia: ' + plata(e.de)); }
-      if (!e.color) pend++;
-      if (e.color === 'verde' || e.color === 'nar') bien++;
-      const enFactura = unidades(x, x.f), llego = unidades(x, x.r);
-      card.querySelector('.und').textContent = !enFactura ? (x.f === '' ? '' : 'Escribe cuántas unidades trae cada bulto.')
-        : 'Factura: ' + enFactura + (llego && +x.r !== +x.f ? ' · Llegó: ' + llego : '');
-    });
-    $('total').textContent = plata(total);
-    $('caja').className = 'total' + (rojos || pend ? '' : ' ok');
-    $('resumen').textContent = [
-      'Llegaron completos ' + bien + ' de ' + datos.filas.length + (datos.filas.length === 1 ? ' producto' : ' productos'),
-      rojos === 0 ? (pend ? '' : 'Todo coincide: puedes firmar') : rojos === 1 ? '1 producto con diferencia: no firmes sin anotarlo' : rojos + ' productos con diferencia: no firmes sin anotarlo',
-      pend ? (pend === 1 ? 'Falta controlar 1 producto' : 'Falta controlar ' + pend + ' productos') : ''
-    ].filter(Boolean).join(' · ');
-    $('reclamo').style.display = rojos ? '' : 'none';
-    const texto = 'Hola' + (datos.prov ? ', ' + datos.prov : '') + '. Controlé la entrega' + (datos.num ? ' de la factura ' + datos.num : '') +
-      ' y encontré ' + (rojos === 1 ? 'esta diferencia' : 'estas diferencias') + ':\n' + lineas.join('\n') +
-      '\nTotal a favor: ' + plata(total) + '.\n¿Me hacen la nota de crédito o me envían lo que falta? Gracias.';
-    $('msg').value = texto;
-    $('wa').href = 'https://wa.me/?text=' + encodeURIComponent(texto);
-    if (window.alCalcular) alCalcular();
-  }
-
-  function campo(x, k, texto, i) {
-    const d = document.createElement('div'), l = document.createElement('label'), inp = document.createElement('input');
-    inp.id = k + i; l.htmlFor = inp.id; l.textContent = texto; inp.value = x[k] ?? '';
-    if (k === 'n') { inp.className = 'nombre'; inp.placeholder = 'Nombre del producto'; }
-    else { inp.type = 'number'; inp.min = 0; inp.step = 'any'; inp.inputMode = 'decimal'; if (k === 'a') inp.placeholder = 'opcional'; if (k === 'u') inp.placeholder = 'Ej.: 6'; }
-    inp.addEventListener('input', () => {
-      x[k] = inp.value;
-      // Si la foto leyó el importe pero no la cantidad, al escribirla sale el precio.
-      if (k === 'f' && x.i && num(x.f)) { x.p = Math.round(x.i / num(x.f) * 100) / 100; $('p' + i).value = x.p; if (x.no) { x.r = 0; x.no = false; $('r' + i).value = 0; } }
-      guardar(); calcular();
-    });
-    d.append(l, inp); return d;
-  }
-
-  function pintar() {
-    $('prov').value = datos.prov; $('num').value = datos.num;
-    $('lista').replaceChildren(...datos.filas.map((x, i) => {
-      const card = document.createElement('div');
-      const g1 = document.createElement('div'); g1.className = 'dos';
-      g1.append(campo(x, 'f', 'Dice la factura', i), campo(x, 'r', 'Contaste', i));
-      const g2 = document.createElement('div'); g2.className = 'dos';
-      g2.append(campo(x, 'p', 'Precio en la factura', i), campo(x, 'a', 'Precio acordado', i));
-      const g3 = document.createElement('div'); g3.className = 'dos';
-      const und = document.createElement('div'); und.className = 'und';
-      g3.append(campo(x, 'u', 'Unidades por bulto', i), und);
-      const res = document.createElement('div'); res.className = 'res';
-      const dif = document.createElement('span'); dif.className = 'dif';
-      const chip = document.createElement('span'); chip.className = 'chip';
-      const del = document.createElement('button'); del.className = 'del'; del.textContent = '✕'; del.setAttribute('aria-label', 'Quitar producto');
-      del.addEventListener('click', () => { datos.filas.splice(i, 1); if (!datos.filas.length) datos.filas.push(vacia()); guardar(); pintar(); });
-      const todo = document.createElement('button'); todo.className = 'todo'; todo.textContent = '✓ Llegó completo';
-      todo.addEventListener('click', () => { x.r = x.f; guardar(); pintar(); });
-      res.append(chip, dif, todo, del);
-      card.append(campo(x, 'n', 'Producto', i), g1, g3, g2, res);
-      return card;
-    }));
-    calcular();
-  }
-
-  $('prov').addEventListener('input', e => { datos.prov = e.target.value; guardar(); calcular(); });
-  $('num').addEventListener('input', e => { datos.num = e.target.value; guardar(); calcular(); });
-  $('add').addEventListener('click', () => { datos.filas.push(vacia()); guardar(); pintar(); $('n' + (datos.filas.length - 1)).focus(); });
-  $('nueva').addEventListener('click', () => { if (confirm('¿Borrar todo y empezar otra recepción?')) { datos = { prov: '', num: '', filas: [vacia()] }; guardar(); pintar(); } });
-  $('copiar').addEventListener('click', async () => {
-    try { await navigator.clipboard.writeText($('msg').value); } catch (e) { $('msg').select(); document.execCommand('copy'); }
-    $('copiar').textContent = '✓ Copiado'; setTimeout(() => $('copiar').textContent = 'Copiar mensaje', 1500);
-  });
-  pintar();
+  const plata = n => { const [e, c] = Number(n).toFixed(2).split('.'); return '$' + e.replace(/\B(?=(\d{3})+(?!\d))/g, '.') + (c === '00' ? '' : ',' + c); };
+  // Importe del renglón: el impreso en la boleta o, si no se leyó, cantidad por precio.
+  const importeFila = x => num(x.i) || num(x.f) * num(x.p);
+  function pintar() { $('prov').value = datos.prov; $('num').value = datos.num; $('monto').value = datos.monto || ''; if (window.alCalcular) alCalcular(); }
 </script>
-<script src="foto-factura.js?v=9"></script>
-<script src="recepcion.js?v=3"></script>
+<script src="foto-factura.js?v=10"></script>
+<script src="recepcion.js?v=4"></script>
 </body>
 </html>
