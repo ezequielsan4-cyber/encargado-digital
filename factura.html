@@ -39,6 +39,7 @@
   .msg { width:100%; min-height:150px; font:inherit; font-size:.95rem; padding:10px; border:2px solid #ddd; border-radius:10px; }
   .btn2 { display:block; width:100%; text-align:center; text-decoration:none; font-weight:800; background:#16a34a; color:#fff; border-radius:10px; padding:12px; margin-top:8px; }
   .nueva { width:100%; background:none; color:#555; text-decoration:underline; margin-top:8px; }
+  summary { cursor:pointer; font-weight:800; padding:4px 0; } #porProducto[open] summary { margin-bottom:12px; }
   h3 { margin:20px 0 8px; }
   .todo { background:#dcfce7; color:#14532d; font-weight:700; padding:8px 12px; margin-left:auto; }
   .und { align-self:end; font-weight:700; font-size:.95rem; padding-bottom:6px; }
@@ -52,7 +53,7 @@
   <p class="sub">Sácale una foto a la factura y marca lo que llegó. Hazlo antes de firmar.</p>
   <section class="card" id="foto"></section>
   <section class="card" id="recepcion"></section>
-  <h3>Control producto por producto</h3>
+  <details class="card" id="porProducto"><summary>Control producto por producto (opcional)</summary>
   <div class="total" id="caja" aria-live="polite">
     <small>Te cobraron de más</small>
     <div class="n" id="total">$0</div>
@@ -70,8 +71,9 @@
     <button class="add" id="copiar">Copiar mensaje</button>
     <a class="btn2" id="wa" target="_blank" rel="noopener">Enviar por WhatsApp</a>
   </section>
-  <button class="nueva" id="nueva">Empezar una factura nueva</button>
   <p class="ayuda">🟢 coincide · 🟠 llegó de más, avisa al proveedor · 🔴 falta mercadería o el precio es más alto que el acordado.</p>
+  </details>
+  <button class="nueva" id="nueva">Empezar otra recepción</button>
   <footer>Hecho por <a href="https://www.youtube.com/@EncargadoDigital">@EncargadoDigital</a>. Los datos quedan solo en tu teléfono.</footer>
 </main>
 <script>
@@ -189,14 +191,14 @@
   $('prov').addEventListener('input', e => { datos.prov = e.target.value; guardar(); calcular(); });
   $('num').addEventListener('input', e => { datos.num = e.target.value; guardar(); calcular(); });
   $('add').addEventListener('click', () => { datos.filas.push(vacia()); guardar(); pintar(); $('n' + (datos.filas.length - 1)).focus(); });
-  $('nueva').addEventListener('click', () => { if (confirm('¿Borrar los datos y empezar otra factura?')) { datos = { prov: '', num: '', filas: [vacia()] }; guardar(); pintar(); } });
+  $('nueva').addEventListener('click', () => { if (confirm('¿Borrar todo y empezar otra recepción?')) { datos = { prov: '', num: '', filas: [vacia()] }; guardar(); pintar(); } });
   $('copiar').addEventListener('click', async () => {
     try { await navigator.clipboard.writeText($('msg').value); } catch (e) { $('msg').select(); document.execCommand('copy'); }
     $('copiar').textContent = '✓ Copiado'; setTimeout(() => $('copiar').textContent = 'Copiar mensaje', 1500);
   });
   pintar();
 </script>
-<script src="foto-factura.js?v=6"></script>
-<script src="recepcion.js?v=2"></script>
+<script src="foto-factura.js?v=7"></script>
+<script src="recepcion.js?v=3"></script>
 </body>
 </html>
