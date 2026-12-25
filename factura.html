@@ -40,6 +40,7 @@
   .nueva { width:100%; background:none; color:#555; text-decoration:underline; margin-top:8px; }
   h3 { margin:20px 0 8px; }
   .todo { background:#dcfce7; color:#14532d; font-weight:700; padding:8px 12px; margin-left:auto; }
+  .und { align-self:end; font-weight:700; font-size:.95rem; padding-bottom:6px; }
   [hidden] { display:none !important; }
 </style>
 </head>
@@ -75,11 +76,11 @@
   const CLAVE = 'ed-control-factura';
   const $ = id => document.getElementById(id);
   const ejemplo = { prov: '', num: '', filas: [
-    { n: 'Gaseosa 2,25 L (caja)', f: 12, r: 11, p: 18000, a: '' },
-    { n: 'Fideos (caja)', f: 5, r: 5, p: 14000, a: '' },
-    { n: 'Leche (caja)', f: 8, r: 8, p: 15500, a: '' }
+    { n: 'Gaseosa 2,25 L x6', f: 12, r: 11, p: 18000, a: '', u: 6 },
+    { n: 'Fideos 500 g x20', f: 5, r: 5, p: 14000, a: '', u: 20 },
+    { n: 'Leche 1 L x12', f: 8, r: 8, p: 15500, a: '', u: 12 }
   ] };
-  const vacia = () => ({ n: '', f: '', r: '', p: '', a: '' });
+  const vacia = () => ({ n: '', f: '', r: '', p: '', a: '', u: '' });
   let datos;
   try { datos = JSON.parse(localStorage.getItem(CLAVE)) || ejemplo; } catch (e) { datos = ejemplo; }
   const guardar = () => { try { localStorage.setItem(CLAVE, JSON.stringify(datos)); } catch (e) {} };
@@ -101,8 +102,17 @@
     return { color: 'verde', chip: 'coincide', de: 0, partes };
   }
 
+  // u: unidades que trae cada bulto facturado. b: unidades por bulto cuando la factura cobra por unidad.
+  function unidades(x, v) {
+    if (v === '' || x.u === '' || x.u === undefined) return '';
+    const c = num(v), u = num(x.u), pl = (n, s) => cant(n) + ' ' + s + (n === 1 ? '' : s === 'unidad' ? 'es' : 's');
+    if (u > 1) return pl(c, 'bulto') + ' × ' + cant(u) + ' = ' + pl(c * u, 'unidad');
+    if (x.b > 1) return pl(c, 'unidad') + (c && c % x.b === 0 ? ' = ' + pl(c / x.b, 'bulto') + ' × ' + x.b : ' (el bulto trae ' + x.b + ')');
+    return pl(c, 'unidad');
+  }
+
   function calcular() {
-    let total = 0, rojos = 0, pend = 0;
+    let total = 0, rojos = 0, pend = 0, bien = 0;
     const lineas = [];
     datos.filas.forEach((x, i) => {
       const e = revisar(x), card = $('lista').children[i];
@@ -114,10 +124,15 @@
       total += e.de;
       if (e.color === 'rojo') { rojos++; lineas.push('- ' + (x.n || 'Producto ' + (i + 1)) + ': ' + e.partes.join('; ') + '. Diferencia: ' + plata(e.de)); }
       if (!e.color) pend++;
+      if (e.color === 'verde' || e.color === 'nar') bien++;
+      const enFactura = unidades(x, x.f), llego = unidades(x, x.r);
+      card.querySelector('.und').textContent = !enFactura ? (x.f === '' ? '' : 'Escribe cuántas unidades trae cada bulto.')
+        : 'Factura: ' + enFactura + (llego && +x.r !== +x.f ? ' · Llegó: ' + llego : '');
     });
     $('total').textContent = plata(total);
     $('caja').className = 'total' + (rojos || pend ? '' : ' ok');
     $('resumen').textContent = [
+      'Llegaron completos ' + bien + ' de ' + datos.filas.length + (datos.filas.length === 1 ? ' producto' : ' productos'),
       rojos === 0 ? (pend ? '' : 'Todo coincide: puedes firmar') : rojos === 1 ? '1 producto con diferencia: no firmes sin anotarlo' : rojos + ' productos con diferencia: no firmes sin anotarlo',
       pend ? (pend === 1 ? 'Falta controlar 1 producto' : 'Falta controlar ' + pend + ' productos') : ''
     ].filter(Boolean).join(' · ');
@@ -131,9 +146,9 @@
 
   function campo(x, k, texto, i) {
     const d = document.createElement('div'), l = document.createElement('label'), inp = document.createElement('input');
-    inp.id = k + i; l.htmlFor = inp.id; l.textContent = texto; inp.value = x[k];
+    inp.id = k + i; l.htmlFor = inp.id; l.textContent = texto; inp.value = x[k] ?? '';
     if (k === 'n') { inp.className = 'nombre'; inp.placeholder = 'Nombre del producto'; }
-    else { inp.type = 'number'; inp.min = 0; inp.step = 'any'; inp.inputMode = 'decimal'; if (k === 'a') inp.placeholder = 'opcional'; }
+    else { inp.type = 'number'; inp.min = 0; inp.step = 'any'; inp.inputMode = 'decimal'; if (k === 'a') inp.placeholder = 'opcional'; if (k === 'u') inp.placeholder = 'Ej.: 6'; }
     inp.addEventListener('input', () => { x[k] = inp.value; guardar(); calcular(); });
     d.append(l, inp); return d;
   }
@@ -146,6 +161,9 @@
       g1.append(campo(x, 'f', 'Dice la factura', i), campo(x, 'r', 'Contaste', i));
       const g2 = document.createElement('div'); g2.className = 'dos';
       g2.append(campo(x, 'p', 'Precio en la factura', i), campo(x, 'a', 'Precio acordado', i));
+      const g3 = document.createElement('div'); g3.className = 'dos';
+      const und = document.createElement('div'); und.className = 'und';
+      g3.append(campo(x, 'u', 'Unidades por bulto', i), und);
       const res = document.createElement('div'); res.className = 'res';
       const dif = document.createElement('span'); dif.className = 'dif';
       const chip = document.createElement('span'); chip.className = 'chip';
@@ -154,7 +172,7 @@
       const todo = document.createElement('button'); todo.className = 'todo'; todo.textContent = '✓ Llegó completo';
       todo.addEventListener('click', () => { x.r = x.f; guardar(); pintar(); });
       res.append(chip, dif, todo, del);
-      card.append(campo(x, 'n', 'Producto', i), g1, g2, res);
+      card.append(campo(x, 'n', 'Producto', i), g1, g3, g2, res);
       return card;
     }));
     calcular();
@@ -170,6 +188,6 @@
   });
   pintar();
 </script>
-<script src="foto-factura.js?v=2"></script>
+<script src="foto-factura.js?v=3"></script>
 </body>
 </html>
