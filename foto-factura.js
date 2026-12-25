@@ -3,20 +3,14 @@
   const CDN = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
   const SRI = 'sha384-GJqSu7vueQ9qN0E9yLPb3Wtpd7OrgK8KmYzC8T1IysG1bcvxvIO4qtYR/D3A991F';
   const IDIOMA = 'https://cdn.jsdelivr.net/gh/tesseract-ocr/tessdata_fast@4.1.0'; // versión liviana del español
-  const CLAVE = 'ed-control-bultos';
   const $ = id => document.getElementById(id);
 
   $('foto').innerHTML = `
-    <h3 style="margin-top:0">Control rápido con foto</h3>
-    <div class="dos">
-      <div><label for="contados">Bultos que contaste</label><input id="contados" type="number" min="0" inputmode="numeric" placeholder="Ej.: 6"></div>
-      <div><label for="leidos">Bultos en esta boleta</label><input id="leidos" type="number" min="0" inputmode="numeric" placeholder="lo lee la foto"></div>
-    </div>
-    <label class="btnfoto" for="archivo">📷 Foto de la boleta (puedes elegir varias)</label>
+    <h3 style="margin-top:0">1. Foto de la boleta</h3>
+    <label class="btnfoto" for="archivo">📷 Sacar o elegir fotos (una o varias)</label>
     <div id="boletas"></div>
     <input id="archivo" type="file" accept="image/*" multiple style="position:absolute;opacity:0;width:1px;height:1px">
-    <p class="ayuda" id="lectura" aria-live="polite" style="margin:10px 0 0">Saca la foto derecha, con buena luz y la factura entera. Si el proveedor trae 2 o 3 boletas, saca una foto de cada una. La foto no sale de tu teléfono.</p>
-    <div id="veredicto" aria-live="polite"></div>
+    <p class="ayuda" id="lectura" aria-live="polite" style="margin:10px 0 0">Saca la foto derecha, con buena luz y la factura entera. Si son varias boletas, saca una foto de cada una. La foto no sale de tu teléfono.</p>
     <div id="detalle"></div>`;
   const estilo = document.createElement('style');
   estilo.textContent = `
@@ -26,9 +20,7 @@
     #lectura.bien, #lectura.mal, #lectura.lee { font-size:1rem; font-weight:600; border-radius:10px; padding:10px; }
     #detalle table { width:100%; border-collapse:collapse; margin-top:12px; font-size:.95rem; } #detalle details { margin-top:12px; }
     #detalle th, #detalle td { text-align:left; padding:7px 4px; border-bottom:1px solid #ddd; vertical-align:top; } #detalle th + th, #detalle td + td { text-align:right; white-space:nowrap; }
-    #detalle tfoot td { font-weight:800; border-bottom:0; border-top:3px solid var(--neg); } .ver button { margin-top:10px; background:#fff; color:#14532d; font-weight:800; }
-    .ver { margin-top:10px; border-radius:12px; padding:14px; text-align:center; color:#fff; }
-    .ver b { display:block; font-size:1.5rem; } .ver.si { background:var(--verde); } .ver.no { background:var(--rojo); } .ver.mas { background:var(--nar); }`;
+    #detalle tfoot td { font-weight:800; border-bottom:0; border-top:3px solid var(--neg); }`;
   document.head.append(estilo);
 
   const limpiar = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -41,9 +33,9 @@
     palabras = palabras.flatMap(p => {
       const m = /^(\d{1,3})(?:[^\w\sÀ-ú]+(?=\d?[A-Za-zÀ-ú]{3})|[^\w\s.,À-ú]+(?=[A-Za-zÀ-ú]))(.+)$/.exec(p.text.trim()); if (!m) return [p];
       const b = p.bbox, x = b.x0 + (b.x1 - b.x0) * m[1].length / p.text.trim().length;
-      return [{ line: p.line, text: m[1], bbox: { ...b, x1: x } }, { line: p.line, text: m[2], bbox: { ...b, x0: x } }];
+      return [{ ...p, text: m[1], bbox: { ...b, x1: x } }, { ...p, text: m[2], bbox: { ...b, x0: x } }];
     });
-    const ps = palabras.filter(p => p.text.trim()).map(p => ({ r: p.line, t: p.text.trim().replace(/(\d)€(?=\d)/g, '$16'), l: limpiar(p.text.trim()), ...p.bbox }))
+    const ps = palabras.filter(p => p.text.trim()).map(p => ({ r: p.line, c: p.c, t: p.text.trim().replace(/(\d)€(?=\d)/g, '$16'), l: limpiar(p.text.trim()), ...p.bbox }))
       .map(p => ({ ...p, cy: (p.y0 + p.y1) / 2, cx: (p.x0 + p.x1) / 2, h: p.y1 - p.y0 })).sort((a, b) => a.cy - b.cy);
     const filas = [];
     if (porLinea) {
@@ -145,16 +137,18 @@
         // Saca el código, la cantidad y "Uni" cuando quedaron pegados adelante.
         return q.join(' ').replace(/^(?:\S{1,4}\s)?\S*\d{3,}\s(?:\d{1,3}\s)?(?=.*[a-z]{4})/i, '').replace(/^uni(d|dades)?\W+/i, '');
       };
+      // Qué tan segura es la lectura del nombre, de 0 a 100.
+      const seguro = hasta => { const w = f.w.slice(0, hasta).filter(p => /[a-z]{3}/.test(p.l)); return w.length ? w.reduce((s, p) => s + (p.c ?? 100), 0) / w.length : 0; };
       if (hallado) {
         const n = texto(hallado.hasta, hallado.f);
-        if (n) prods.push({ uni: f.w.some(p => /(^|[\d\W])uni(d|dades)?\W*$/.test(p.l) && p.x1 < f.w[hallado.hasta].x0), n, f: hallado.f, p: hallado.p, importe: hallado.importe, cy: f.cy, s: hallado.s, impresa: hallado.impresa, xf: hallado.xf });
+        if (n) prods.push({ cf: seguro(hallado.hasta), uni: f.w.some(p => /(^|[\d\W])uni(d|dades)?\W*$/.test(p.l) && p.x1 < f.w[hallado.hasta].x0), n, f: hallado.f, p: hallado.p, importe: hallado.importe, cy: f.cy, s: hallado.s, impresa: hallado.impresa, xf: hallado.xf });
       } else {
         // Precio e importe leídos pero sin cuenta exacta: hay que revisarlo a mano.
         const n = plata.length >= 2 && !/total|iva \d|perc|neto|dto|cae/.test(f.l) ? texto(plata[0].i) : '';
         const r = col?.bultos && plata.length > 1 ? m[m.length - 1].v / plata[0].v : 0, k = Math.round(r);
         // No se ve la cantidad, pero el importe es casi un múltiplo del precio del bulto.
-        if (n && k >= 1 && k < 30 && r / k > 0.78 && r / k < 1.22 && f.cy > col.cy) { const v = m[m.length - 1].v; prods.push({ n, f: k, p: Math.round(v / k * 100) / 100, importe: v, cy: f.cy, impresa: true, xf: f.w[m[m.length - 1].i].x1 }); }
-        else if (n) sueltos.push({ n, p: col ? '' : m[m.length - 2].v, i: m[m.length - 1].v, xf: f.w[m[m.length - 1].i].x1, cy: f.cy, h: f.h });
+        if (n && k >= 1 && k < 30 && r / k > 0.78 && r / k < 1.22 && f.cy > col.cy) { const v = m[m.length - 1].v; prods.push({ cf: seguro(plata[0].i), n, f: k, p: Math.round(v / k * 100) / 100, importe: v, cy: f.cy, impresa: true, xf: f.w[m[m.length - 1].i].x1 }); }
+        else if (n) sueltos.push({ cf: seguro(plata[0].i), n, p: col ? '' : m[m.length - 2].v, i: m[m.length - 1].v, xf: f.w[m[m.length - 1].i].x1, cy: f.cy, h: f.h });
       }
     }
     if (!prods.length) return null;
@@ -169,8 +163,8 @@
   const cuitBien = c => c.length === 11 && (11 - [5, 4, 3, 2, 7, 6, 5, 4, 3, 2].reduce((s, q, i) => s + q * c[i], 0) % 11) % 11 === +c[10];
 
   // Proveedor, número, CUIT y monto total de la boleta.
-  function leerDatos(filas, prods) {
-    const ini = Math.min(...prods.map(x => x.cy)), fin = Math.max(...prods.map(x => x.cy)), d = { prov: '', num: '', cuit: '', monto: '', desc: '', iva: '', perc: '' };
+  function leerDatos(filas, prods, seguro) {
+    const ini = Math.min(...prods.map(x => x.cy)), fin = Math.max(...prods.map(x => x.cy)), d = { prov: '', num: '', cuit: '', monto: '', desc: '', iva: '', perc: '', nombres: [], mia: '' };
     const linea = f => f.w.map(p => p.t).join(' ');
     let cliente = false; // desde la línea del cliente, el CUIT ya no es el del proveedor
     for (const f of filas.filter(f => f.cy < ini)) {
@@ -178,15 +172,38 @@
       d.num ||= (/(?:^|\D)(\d{4,5})\s?[-–—]\s?(\d{7,8})(?!\d)/.exec(t) || []).slice(1).join('-');
       if (/\b(sres?|senor(es)?|nombre|cliente|domicilio|direccion)\b/.test(f.l)) cliente = true;
       if (!cliente || /ing\.? ?brutos/.test(f.l)) { const c = (/(?:^|\D)((?:20|23|24|27|30|33|34)[-–]?\d{8}[-–]?\d)(?!\d)/.exec(t) || ['', ''])[1].replace(/\D/g, ''); if (cuitBien(c)) d.cuit ||= c; }
-      if (!d.prov && !/\b(sres?|senor(es)?|nombre|cliente|domicilio|razon social)\b/.test(f.l)) {
+      // "Señores: EJEMPLO SAS": esa es la razón social del comercio que recibe, no la del proveedor.
+      const yo = /\b(?:sres?|se[ñn]or(?:es)?|nombre|cliente)\b\W*(?:\d+\W+)?(?:cliente\W+|\d+\W+)?([A-ZÁÉÍÓÚÑ&][A-ZÁÉÍÓÚÑ&.' ]{4,60})/i.exec(t);
+      if (yo && !d.mia) { const w = yo[1].split(' ').filter(q => q.length > 1); if (w.length > 1 && w.every(q => q === q.toUpperCase())) d.mia = w.join(' '); }
+      if (!/\b(sres?|senor(es)?|nombre|cliente|domicilio|razon social)\b/.test(f.l)) {
         const m = /([A-ZÁÉÍÓÚÑ&][A-ZÁÉÍÓÚÑ&.' ]{2,40}?)\s+(S\.?\s?R\.?\s?L|S\.?\s?A\.?\s?S|S\.?\s?A|S\.?\s?C\.?\s?A)\.?(?=\s|$)/.exec(t);
-        if (m) d.prov = m[1].split(' ').filter(w => w.length > 1 || w === '&' || w === 'Y').join(' ') + ' ' + m[2].replace(/[.\s]/g, '');
+        if (m) d.nombres.push(m[1].split(' ').filter(w => w.length > 1 || w === '&' || w === 'Y').join(' ') + ' ' + m[2].replace(/[.\s]/g, ''));
       }
     }
-    const pies = filas.filter(f => f.cy > fin + f.h * 0.6).flatMap(f => (f.l.replace(/(\d[.,])\s+(\d\d)\b/g, '$1$2').match(/\d[\d.,]*\d/g) || []).map(monto)).filter(x => x > 0);
+    d.prov = d.nombres[0] || '';
+    const plata = f => (f.l.replace(/(\d[.,])\s+(\d\d)\b/g, '$1$2').match(/\d[\d.,]*\d/g) || []).map(monto).filter(x => x > 0);
+    const abajo = filas.filter(f => f.cy > fin + f.h * 0.6), pies = abajo.flatMap(plata);
     const suma = prods.reduce((s, x) => s + x.importe, 0), total = Math.max(0, ...pies);
     // Un total menor que la suma, o más del doble, es una mala lectura: mejor dejarlo vacío.
-    if (total >= suma * 0.98 && total <= suma * 2) d.monto = total;
+    // Si a la derecha hay más importes, no es el total sino un subtotal.
+    const sub = abajo.some(f => { const w = f.w.filter(p => monto(p.t) >= 100), i = w.findIndex(p => monto(p.t) === total); return i >= 0 && i < w.length - 1; });
+    if (suma && total >= suma * 0.98 && total <= suma * 2 && (seguro || !sub)) { d.monto = total; d.dudaMonto = !seguro; }
+    else {
+      // No coincide con los productos leídos: vale solo si está al lado de la palabra "total" y es el importe más alto. Queda para comprobar.
+      const t = Math.max(0, ...abajo.flatMap((f, i) => !/\btotal\b/.test(f.l) || /sub ?-?total|total (de )?(bultos|unid|items|art|kg|cajas)/.test(f.l) ? [] : plata(f).length ? plata(f) : abajo.slice(i + 1, i + 3).flatMap(plata)));
+      if (t >= 100 && t === total && !sub && t >= suma * 0.5) { d.monto = t; d.dudaMonto = true; }
+    }
+    // Subtotal + IVA + percepciones tienen que dar el total: confirma la lectura, o corrige una cifra mal leída.
+    if (d.dudaMonto) {
+      const w = [...new Set(pies)].filter(x => x !== d.monto && x > 1 && x < d.monto).sort((a, b) => b - a).slice(0, 9), t = d.monto.toFixed(2), a1 = new Set();
+      for (let q = 1; q < 1 << w.length; q++) {
+        const g = w.filter((_, i) => q >> i & 1); if (g.length < 2 || g[0] < d.monto * 0.5) continue;
+        const v = g.reduce((s, x) => s + x, 0).toFixed(2), n = v.length === t.length ? [...v].filter((c, i) => c !== t[i]).length : 9;
+        if (Math.abs(v - t) < 0.03) { a1.clear(); a1.add(t); break; } if (n === 1) a1.add(v);
+      }
+      if (a1.size === 1) { d.monto = +[...a1][0]; d.dudaMonto = false; }
+    }
+    d.remito = !d.num && filas.some(f => /remito|presupuesto|no valid[oa] como factura/.test(f.l)) && !filas.some(f => /\bfactura\b/.test(f.l) && !/no valid/.test(f.l));
     // Descuento, IVA y percepciones del pie: solo se usan si la cuenta cierra con el total.
     const pie = filas.filter(f => f.cy > fin + f.h * 0.6), clase = l => /^(desc|dto|bonif)/.test(l) ? 'desc' : /^i\.?v\.?a/.test(l) ? 'iva' : /^(perc|iibb|ibb|ii\.?bb|ret|internos|dgr|tasa)/.test(l) ? 'perc' : '';
     const v = { desc: 0, iva: 0, perc: 0 }, usados = new Set();
@@ -235,97 +252,30 @@
     return listo ? { prods, sueltos, filas: a.filas, comprobado: true } : b.prods.length > a.prods.length ? b : a;
   }
 
-  // Devuelve { n, como, dudosos } o null.
-  function buscarBultos(filas, soloTotal) {
-    const totales = [
-      /total\s*(?:de\s*)?(?:bultos|cajas|bts)\b\D{0,12}(\d{1,4})(?![\d.,]*\d)/,
-      /cant(?:idad|\.)?\s*(?:total\s*)?(?:de\s*)?(?:bultos|cajas)\s*[:=]?\s*(\d{1,4})(?![\d.,]*\d)/,
-      /\b(?:bultos|cajas)\s*(?:totales|total)?\s*[:=]\s*(\d{1,4})(?![\d.,]*\d)/,
-      /\b(\d{1,4})\s*(?:bultos|cajas)\s*(?:en total|totales)/
-    ];
-    for (const r of totales) for (const f of filas) { const m = r.exec(f.l); if (m) return { n: +m[1], como: 'Leí el total de bultos', dudosos: 0 }; }
-
-    if (soloTotal) return null;
-    for (const nombre of [/^(bultos?|cajas?|bts)\W*$/, /^(cant|cantidad)\W*$/]) {
-      for (let i = 0; i < filas.length; i++) {
-        const cab = filas[i].w.find(p => nombre.test(p.l));
-        if (!cab || filas[i].w.length < 2) continue;
-        const ancho = cab.x1 - cab.x0, suma = [];
-        let dudosos = 0;
-        for (const f of filas.slice(i + 1)) {
-          if (/\b(sub ?total|total|neto|iva|son pesos)\b/.test(f.l)) break;
-          const c = f.w.find(p => p.cx > cab.x0 - ancho * 0.6 && p.cx < cab.x1 + ancho * 0.6 && entero(p.t) !== null);
-          if (c) suma.push(entero(c.t));
-          else if (f.w.length > 2 && /\d/.test(f.l)) dudosos++;
-        }
-        if (suma.length) return { n: suma.reduce((a, b) => a + b, 0), como: 'Sumé la columna “' + cab.t.replace(/\W+$/, '') + '”: ' + suma.join(' + '), dudosos };
-      }
-    }
-    return null;
-  }
-
-  const pl = (n, s) => n + ' ' + s + (n === 1 ? '' : s === 'unidad' ? 'es' : 's');
-  // Bultos y unidades de un renglón de la factura. Si cobra por unidad y no completa un bulto, van sueltas.
-  function contar(x) {
-    const f = num(x.f), u = num(x.u);
-    if (x.s && !(u > 1)) return { bultos: 0, sueltas: f, unidades: f };
-    if (x.b > 1 && !(u > 1)) return f % x.b === 0 ? { bultos: f / x.b, cu: x.b, unidades: f } : { bultos: 0, sueltas: f, unidades: f };
-    return { bultos: f, cu: u, unidades: u ? f * u : 0, falta: !u && f > 0 };
-  }
-  function totales() {
-    const t = { bultos: 0, sueltas: 0, unidades: 0, faltan: 0 };
-    datos.filas.forEach(x => { const c = contar(x); t.bultos += c.bultos; t.sueltas += c.sueltas || 0; t.unidades += c.unidades; if (c.falta) t.faltan++; });
-    return t;
-  }
-
-  // Lista de lo que dice la factura: se rehace con cada cambio de los productos.
+  const pl = (n, s) => n + ' ' + s + (n === 1 ? '' : 's');
+  // Lista de lo que dice la boleta.
   let abierto = false;
   function detalle() {
     $('detalle').replaceChildren();
-    if (!datos.foto) return;
+    const filas = datos.filas.filter(x => !x.mano); if (!datos.foto || !filas.length) return;
     const el = (tag, t) => { const e = document.createElement(tag); if (t !== undefined) e.textContent = t; return e; };
     const fila = (tag, ...c) => { const tr = el('tr'); tr.append(...c.map(t => el(tag, t))); return tr; };
-    const tabla = el('table'), cab = el('thead'), cuerpo = el('tbody'), pie = el('tfoot'), t = totales();
-    cab.append(fila('th', 'Producto', 'Bultos', 'Unidades'));
-    datos.filas.forEach(x => { const c = contar(x);
-      cuerpo.append(x.f === '' ? fila('td', x.n, '¿?', '¿?') : fila('td', x.n, c.sueltas ? 'sueltas' : c.bultos, c.falta ? '¿cuántas trae?' : c.sueltas || c.cu === 1 ? c.unidades : c.bultos + ' × ' + c.cu + ' = ' + c.unidades)); });
-    pie.append(fila('td', 'Total: ' + pl(datos.filas.length, 'producto'), t.bultos, t.unidades + (t.faltan ? ' o más' : '')));
-    tabla.append(cab, cuerpo, pie);
-    const caja = el('details'); caja.open = abierto; caja.ontoggle = () => { abierto = caja.open; };
-    caja.append(el('summary', 'Ver lo que dice la boleta (' + pl(datos.filas.length, 'producto') + ')'), tabla); $('detalle').append(caja);
-    if (t.sueltas && t.bultos) caja.append(Object.assign(el('p', 'Además de los bultos hay ' + pl(t.sueltas, 'unidad') + (t.sueltas === 1 ? ' suelta' : ' sueltas') + '. Cuéntalas aparte.'), { className: 'ayuda' }));
-    if (t.faltan) caja.append(Object.assign(el('p', 'En ' + pl(t.faltan, 'producto') + ' el nombre no dice cuántas unidades trae el bulto: escríbelo en “Control producto por producto”.'), { className: 'ayuda' }));
-    if (datos.filas.every(x => x.f !== '')) { $('leidos').value = datos.total ?? (soloUnidades(t) ? t.sueltas : t.bultos); $('leidos').previousElementSibling.textContent = soloUnidades(t) ? 'Unidades en esta boleta' : 'Bultos en esta boleta'; }
+    const tabla = el('table'), cab = el('thead'), cuerpo = el('tbody'), caja = el('details');
+    cab.append(fila('th', 'Producto', 'Cant.', 'Importe'));
+    filas.forEach(x => { const v = importeFila(x); cuerpo.append(fila('td', x.n, x.f === '' ? '¿?' : x.f, v ? plata(v) : '¿?')); });
+    tabla.append(cab, cuerpo); caja.open = abierto; caja.ontoggle = () => { abierto = caja.open; };
+    caja.append(el('summary', 'Ver lo que dice la boleta (' + pl(filas.length, 'producto') + ')'), tabla); $('detalle').append(caja);
   }
-  // Boletas que solo traen unidades (cigarrillos, por ejemplo): se cuentan unidades, no bultos.
-  const soloUnidades = t => t.bultos === 0 && t.sueltas > 0;
-  window.boletaEnUnidades = () => !!datos.foto && soloUnidades(totales());
-  window.contarFila = contar;
-  window.sueltasBoleta = () => datos.foto && !soloUnidades(totales()) ? totales().sueltas : 0;
-  window.alCalcular = () => { detalle(); veredicto(); if (window.alCambiar) alCambiar(); };
-
-  function veredicto() {
-    const c = $('contados').value, v = $('veredicto'), e = window.esperado ? esperado() : { n: $('leidos').value === '' ? null : +$('leidos').value, que: 'bulto', boletas: 1 };
-    try { localStorage.setItem(CLAVE, c); } catch (x) {}
-    $('contados').previousElementSibling.textContent = e.que === 'unidad' ? 'Unidades que contaste' : 'Bultos que contaste';
-    v.replaceChildren();
-    if (c === '' || e.n === null) return;
-    const d = e.n - +c, caja = document.createElement('div'), b = document.createElement('b');
-    caja.className = 'ver ' + (d === 0 ? 'si' : d > 0 ? 'no' : 'mas');
-    b.textContent = d === 0 ? '✓ Pedido completo' : d > 0 ? (d === 1 ? 'Falta ' : 'Faltan ') + pl(d, e.que) : (d === -1 ? 'Sobra ' : 'Sobran ') + pl(-d, e.que);
-    caja.append(b, d === 0 ? (e.boletas > 1 ? 'Las ' + e.boletas + ' boletas suman ' : 'La boleta dice ') + pl(e.n, e.que) + ' y contaste lo mismo.'
-      : d > 0 ? 'No firmes sin anotarlo. Abajo, en “¿Llegó todo?”, marca qué faltó.' : 'Cuenta otra vez y avisa al proveedor.');
-    v.append(caja);
-  }
-  window.alVeredicto = veredicto;
+  window.alCalcular = () => { detalle(); if (window.alCambiar) alCambiar(); };
 
   const lienzo = (a, b) => { const c = document.createElement('canvas'); c.width = a; c.height = b; return c; };
-  async function preparar(archivo, giro = 0) {
+  // Con desde y hasta (de 0 a 1) prepara solo esa franja de la hoja: así se puede ampliar sin llenar la memoria.
+  async function preparar(archivo, giro = 0, lado = 2400, desde = 0, hasta = 1) {
     const img = await createImageBitmap(archivo, { imageOrientation: 'from-image' });
-    const k = Math.min(3, 2400 / Math.max(img.width, img.height));
+    const k = Math.min(lado / 800, lado / Math.max(img.width, img.height));
     const w = Math.round(img.width * k), h = Math.round(img.height * k), de = giro % 180 !== 0;
-    const c = de ? lienzo(h, w) : lienzo(w, h), x = c.getContext('2d', { willReadFrequently: true });
-    x.imageSmoothingQuality = 'high'; x.translate(c.width / 2, c.height / 2); x.rotate(giro * Math.PI / 180); x.drawImage(img, -w / 2, -h / 2, w, h); x.setTransform(1, 0, 0, 1, 0, 0);
+    const A = de ? h : w, H = de ? w : h, c = lienzo(A, Math.round(H * (hasta - desde))), x = c.getContext('2d', { willReadFrequently: true });
+    x.imageSmoothingQuality = 'high'; x.translate(A / 2, H / 2 - Math.round(H * desde)); x.rotate(giro * Math.PI / 180); x.drawImage(img, -w / 2, -h / 2, w, h); x.setTransform(1, 0, 0, 1, 0, 0);
     // Fondo borroso para compensar sombras y el color de la luz.
     const p = lienzo(Math.max(1, c.width >> 5), Math.max(1, c.height >> 5)), px = p.getContext('2d'); px.imageSmoothingQuality = 'high'; px.drawImage(c, 0, 0, p.width, p.height);
     const f = lienzo(c.width, c.height), fx = f.getContext('2d', { willReadFrequently: true }); fx.imageSmoothingQuality = 'high'; fx.drawImage(p, 0, 0, c.width, c.height);
@@ -418,10 +368,32 @@
     x.putImageData(s, 0, 0); return o;
   }
 
+  // Acerca una franja de la hoja: la vuelve a tomar de la foto original, más grande, y la endereza igual que la hoja entera.
+  async function acercar(archivo, giro, F, y0, y1, lado = 3600) {
+    const m = 0.07, a = Math.max(0, y0 - m), b = Math.min(1, y1 + m), c = await preparar(archivo, giro, lado, a, b), W = c.width, H = c.height / (b - a);
+    const o = lienzo(W, Math.max(1, Math.round(H * (y1 - y0)))), x = o.getContext('2d'), d0 = H * (y0 - a);
+    if (!F) { x.drawImage(c, 0, -Math.round(d0)); return o; }
+    const g = c.getContext('2d').getImageData(0, 0, W, c.height).data, s = x.createImageData(W, o.height), d = s.data, paso = 16;
+    for (let X = 0; X < W; X++) for (let Y0 = 0; Y0 < o.height; Y0 += paso) {
+      const v0 = y0 + Y0 / H, v1 = v0 + paso / H, s0 = F(X / W, v0) * H, s1 = F(X / W, v1) * H;
+      for (let q = 0; q < paso && Y0 + q < o.height; q++) {
+        const y = d0 + Y0 + q + s0 + (s1 - s0) * q / paso, e = Math.floor(y), r = y - e, i = ((Y0 + q) * W + X) * 4;
+        const v = e < 0 || e >= c.height - 1 ? 255 : g[(e * W + X) * 4] * (1 - r) + g[((e + 1) * W + X) * 4] * r;
+        d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255;
+      }
+    }
+    x.putImageData(s, 0, 0); return o;
+  }
+  // Recorte chico de la hoja, para mostrarle a la persona lo que no se entendió.
+  function recorte(hoja, y0, y1, ancho = 900, x1 = hoja.width) {
+    y0 = Math.max(0, y0); y1 = Math.min(hoja.height, y1); const k = Math.min(1, ancho / x1), c = lienzo(Math.round(x1 * k), Math.max(1, Math.round((y1 - y0) * k)));
+    c.getContext('2d').drawImage(hoja, 0, y0, x1, y1 - y0, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', 0.6);
+  }
+
   const avisar = (t, tipo = 'lee') => { $('lectura').textContent = t; $('lectura').className = 'ayuda ' + tipo; };
   // Varios lectores a la vez: cada uno lee una franja de la hoja.
   const LECTORES = ((navigator.hardwareConcurrency || 4) >= 6 && (navigator.deviceMemory || 4) >= 4 ? 3 : 2);
-  let motor, avance = [];
+  let motor, avance = [], fase = 'leyendo';
   function cargarMotor() {
     return motor ||= (async () => {
       if (!window.Tesseract) await new Promise((ok, mal) => {
@@ -452,7 +424,7 @@
       const c = lienzo(W, h); c.getContext('2d').drawImage(hoja, 0, -a);
       await w.setParameters({ tessedit_pageseg_mode: modo });
       const { data } = await w.recognize(c);
-      return (data.words || []).map(p => ({ text: p.text, line: p.line, bbox: { x0: p.bbox.x0, x1: p.bbox.x1, y0: p.bbox.y0 + a, y1: p.bbox.y1 + a } }));
+      return (data.words || []).map(p => ({ text: p.text, c: p.confidence, line: p.line, bbox: { x0: p.bbox.x0, x1: p.bbox.x1, y0: p.bbox.y0 + a, y1: p.bbox.y1 + a } }));
     }));
     return partes.flat();
   }
@@ -489,82 +461,111 @@
     return prods;
   }
 
-  // Si la foto no se pudo leer, no deja a la vista los productos de la boleta anterior.
-  function sinLectura() {
-    if (!datos.foto) return;
-    datos = { prov: '', num: '', filas: [vacia()] }; if (window.alLeerBoleta) alLeerBoleta();
-    guardar(); pintar();
-  }
-
-  // Pasa lo leído a la lista de productos de la app (datos, guardar y pintar están en factura.html).
-  function mostrarLista({ prods, sueltos, filas, otras, comprobado }, total) {
-    const n = prods.length + sueltos.length;
-    const fila = x => ({ i: x.i, n: x.n, f: x.f ?? '', r: '', p: x.p, a: '', u: x.u, b: x.b, s: x.s });
-    const lista = empaques([...prods, ...sueltos]).map(fila), d = leerDatos(filas, prods), d2 = otras ? leerDatos(otras, prods) : {};
-    if (/-\d{8}$/.test(d2.num || '') && !/-\d{8}$/.test(d.num)) d.num = d2.num;
-    for (const k of ['prov', 'num', 'cuit', 'monto']) d[k] ||= d2[k] || '';
+  // Pasa lo leído a la app (datos, guardar y pintar están en factura.html). Lo que no se entendió queda con su recorte para preguntarlo.
+  function mostrarLista({ prods, sueltos, comprobado, final }, d, hoja) {
+    const n = prods.length + sueltos.length, alto = hoja.height, dudosos = [...prods, ...sueltos].filter(x => x.cf < 62 || !/[a-záéíóúñ]{4}/i.test(x.n)).slice(0, 8);
+    const fila = x => ({ i: x.i, n: x.n, f: x.f ?? '', p: x.p, u: x.u, b: x.b, s: x.s, img: dudosos.includes(x) ? recorte(hoja, x.cy - 34, x.cy + 34, 800, Math.round(hoja.width * 0.62)) : undefined });
+    const lista = empaques([...prods, ...sueltos].sort((a, b) => a.cy - b.cy)).map(fila);
     // La boleta que estaba a la vista queda guardada, salvo que sea otra foto de la misma.
     if (window.alGuardarBoleta) alGuardarBoleta(d.num);
-    datos = { filas: lista };
-    Object.assign(datos, { foto: true, total: total?.n, prov: d.prov, num: d.num, cuit: d.cuit, monto: d.monto, desc: d.desc, iva: d.iva, perc: d.perc, comprobado, final: [...filas, ...(otras || [])].some(f => /(precio|importe) final/.test(f.l)) });
+    datos = { ...d, filas: lista, foto: true, comprobado, final };
     // Si falta un solo importe y los demás son finales, sale por diferencia con el total.
-    const sin = lista.filter(x => !(x.i || x.f !== '' && x.p !== '' && x.p > 0));
-    if (datos.final && datos.monto && sin.length === 1) {
-      const v = datos.monto - lista.reduce((s, x) => s + (x === sin[0] ? 0 : x.f === '' ? +x.i : x.f * x.p), 0);
+    const sin = lista.filter(x => !importeFila(x));
+    if (final && datos.monto && !d.dudaMonto && sin.length === 1) {
+      const v = datos.monto - lista.reduce((s, x) => s + importeFila(x), 0);
       if (v > 100 && v < datos.monto * 0.5) { sin[0].i = Math.round(v * 100) / 100; if (sin[0].f !== '') sin[0].p = Math.round(v / sin[0].f * 100) / 100; }
     }
-    if (!datos.monto && datos.final && comprobado) datos.monto = Math.round(prods.reduce((s, x) => s + x.importe, 0) * 100) / 100;
+    if (!datos.monto && final && comprobado) datos.monto = Math.round(prods.reduce((s, x) => s + x.importe, 0) * 100) / 100;
+    const ys = [...prods, ...sueltos].map(x => x.cy);
+    if (!n) datos.hoja = recorte(hoja, 0, alto);
+    else {
+      if (!datos.num || !datos.prov || datos.dudaNum) datos.cab = recorte(hoja, 0, Math.max(alto * 0.12, Math.min(...ys) - 20));
+      if (!datos.monto || datos.dudaMonto) datos.pie = recorte(hoja, Math.min(alto * 0.8, Math.max(...ys) + 20), alto);
+    }
     if (window.alLeerBoleta) alLeerBoleta();
     guardar(); pintar();
-    const t = totales(), cab = '✓ Leí ' + (n === 1 ? '1 producto' : n + ' productos') + ': ' + (soloUnidades(t) ? pl(t.sueltas, 'unidad') : pl(t.bultos, 'bulto') + (t.sueltas ? ' y ' + pl(t.sueltas, 'unidad') + (t.sueltas === 1 ? ' suelta' : ' sueltas') : '')) + '. ';
-    if (sueltos.length) return cierre(cab + 'En ' + (sueltos.length === 1 ? '1 no pude leer' : sueltos.length + ' no pude leer') + ' la cantidad: complétala en “Control producto por producto”.', 'mal');
-    cierre(cab + (comprobado ? 'Los importes suman igual que la factura.' + (prods.some(x => x.impresa) ? ' Revisa las cantidades.' : '') : 'No pude comprobar la suma: fíjate que no falte ningún producto.'), comprobado ? 'bien' : 'lee');
+    if (!n) return avisar('No pude leer los productos de esta boleta' + (datos.monto ? ', pero sí el total' : '') + '. Si está escrita a mano, mira la foto de abajo y completa lo que falte.', 'mal');
+    avisar('✓ Leí ' + pl(n, 'producto') + (datos.monto ? ' y el total: ' + plata(datos.monto) : '') + '. ' + (!datos.monto ? 'No pude leer el total: escríbelo abajo.' : datos.dudaMonto ? 'Comprueba el total con la foto.' : comprobado ? 'Los importes suman igual que la boleta.' : 'No pude comprobar la suma: fíjate que no falte ningún producto.'), !datos.monto ? 'mal' : comprobado ? 'bien' : 'lee');
   }
-  const cierre = (t, tipo) => { avisar(t, tipo); veredicto(); };
 
   $('archivo').addEventListener('change', async ev => {
     const archivos = [...ev.target.files]; ev.target.value = ''; if (!archivos.length) return;
     const malas = [];
     for (const [i, archivo] of archivos.entries()) {
       const cual = archivos.length > 1 ? 'Boleta ' + (i + 1) + ' de ' + archivos.length + ': ' : '';
-      if (window.alFotoBoleta) alFotoBoleta(archivo);
-      const reloj = setInterval(() => avisar(cual + 'leyendo… ' + Math.round((avance.reduce((a, b) => a + b, 0) / (avance.length || 1)) * 100) + ' %'), 200);
+      const foto = window.alFotoBoleta ? alFotoBoleta(archivo) : null; fase = 'leyendo';
+      const reloj = setInterval(() => avisar(cual + fase + '… ' + Math.round((avance.reduce((a, b) => a + b, 0) / (avance.length || 1)) * 100) + ' %'), 200);
       avisar(cual + 'preparando la foto…');
       let ok = false;
-      try { ok = await leerFoto(archivo, () => clearInterval(reloj)); }
+      try { ok = await leerFoto(archivo, () => { clearInterval(reloj); return foto; }); }
       catch (e) { console.error(e); clearInterval(reloj); avisar('No pude leer la foto. Revisa tu conexión y prueba otra vez, o completa los datos a mano.', 'mal'); }
       if (!ok) malas.push(i + 1);
     }
-    if (malas.length && archivos.length > 1) avisar('No pude leer bien ' + (malas.length === 1 ? 'la foto ' : 'las fotos ') + malas.join(', ') + ' de ' + archivos.length + '. Súmala otra vez, más de cerca, o completa los datos a mano.', 'mal');
+    if (window.alTerminar) alTerminar();
+    if (malas.length && archivos.length > 1) avisar('No pude leer bien ' + (malas.length === 1 ? 'la foto ' : 'las fotos ') + malas.join(', ') + ' de ' + archivos.length + '. Tócala en la lista y completa los datos, o quítala con la ✕ y saca otra más de cerca.', 'mal');
+    else if (archivos.length > 1) avisar('✓ Leí las ' + archivos.length + ' boletas.', 'bien');
   });
+  // Las palabras de una franja acercada, con las medidas de la hoja entera.
+  async function leerFranja(archivo, giro, F, hoja, y0, y1, modo) {
+    const c = await acercar(archivo, giro, F, y0, y1), k = hoja.width / c.width, y = y0 * hoja.height;
+    return (await leerHoja(c, modo)).map(p => ({ ...p, line: undefined, bbox: { x0: p.bbox.x0 * k, x1: p.bbox.x1 * k, y0: p.bbox.y0 * k + y, y1: p.bbox.y1 * k + y } }));
+  }
+  const DATOS = ['prov', 'num', 'cuit', 'monto', 'desc', 'iva', 'perc'];
+  // Completa a con lo que solo leyó b.
+  function completar(a, b) {
+    if (/-\d{8}$/.test(b.num) && a.num && !/-\d{8}$/.test(a.num)) a.num = b.num;
+    if (b.monto && !b.dudaMonto && a.dudaMonto) { a.monto = b.monto; a.dudaMonto = false; }
+    else if (b.monto && b.monto === a.monto) a.dudaMonto = false; // dos lecturas iguales
+    else if (!a.monto && b.monto) a.dudaMonto = b.dudaMonto;
+    for (const k of DATOS) a[k] ||= b[k] || '';
+    a.nombres = [...new Set([...a.nombres, ...b.nombres])]; a.mia ||= b.mia;
+    a.remito = (a.remito || b.remito) && !a.num; return a;
+  }
   // Devuelve true si pudo sacar los productos.
   async function leerFoto(archivo, listo) {
-    let r = null, lista = null, varias = 0, hojas = {};
+    let lista = null, varias = 0, hojas = {}, mejorHoja = null, final = false;
+    const vistas = [];
+    const probar = palabras => [false, true].filter(q => !q || palabras.some(p => p.line)).map(q => renglones(palabras, q)).map(filas => { const l = leerProductos(filas); return { filas, l, v: !l ? 0 : l.comprobado ? 1e6 : l.prods.filter(x => !x.sin).length * 10 - l.sueltos.length - l.prods.filter(x => x.sin).length }; }).sort((a, b) => b.v - a.v)[0];
     for (const [giro, modo] of [[0, '3'], [0, '6'], [90, '3'], [270, '3']]) {
-      if (!hojas[giro]) { const h = await preparar(archivo, giro), c = medirCurva(h); hojas = { [giro]: c ? enderezar(h, c) : h }; }
-      const hoja = hojas[giro];
-      const palabras = await leerHoja(hoja, modo);
+      if (!hojas[giro]) { const h = await preparar(archivo, giro), F = medirCurva(h); hojas = { [giro]: { F, giro, hoja: F ? enderezar(h, F) : h } }; }
+      const palabras = await leerHoja(hojas[giro].hoja, modo);
       // Dos formas de armar los renglones: queda la que encuentra más productos completos.
-      const [mejor] = [false, true].map(q => renglones(palabras, q)).map(filas => { const l = leerProductos(filas); return { filas, l, v: !l ? 0 : l.comprobado ? 1e6 : l.prods.filter(x => !x.sin).length * 10 - l.sueltos.length - l.prods.filter(x => x.sin).length }; }).sort((a, b) => b.v - a.v);
-      const filas = mejor.filas, nueva = mejor.l, total = buscarBultos(filas, !!nueva);
+      const { filas, l: nueva } = probar(palabras);
       varias = Math.max(varias, new Set(filas.filter(f => /factura/.test(f.l)).map(f => (/(?:^|\D)(\d{4,5}[-–—]\d{8})(?!\d)/.exec(f.w.map(p => p.t).join(' ').replace(/\s?([-–—])\s?/g, '$1')) || [])[1]).filter(Boolean)).size, filas.filter(f => /descripcion/.test(f.l) && /precio|importe|subtotal/.test(f.l)).length);
+      // La orientación buena es la que deja más palabras legibles.
+      const claras = palabras.filter(p => p.c > 70 && /[a-z]{4}|\d{3}/i.test(p.text)).length;
+      if (nueva ? !lista || giro === mejorHoja.giro : !lista && claras > (mejorHoja?.claras || 0) * 1.3) { if (mejorHoja?.giro !== giro) vistas.length = 0; mejorHoja = { ...hojas[giro], claras }; }
+      if (mejorHoja?.giro === giro) vistas.push(filas);
       // Si los importes no suman igual que la factura, una segunda lectura puede completar lo que faltó.
       if (nueva) lista = !lista || nueva.comprobado ? nueva : juntar(lista, nueva);
-      r ||= total;
-      if (lista?.comprobado || varias > 1 || (modo === '6' && lista) || (r && !lista) || (giro && lista)) break;
+      if (lista?.comprobado || varias > 1 || (modo === '6' && lista) || (giro && lista)) break;
     }
-    listo();
-    if (lista && varias < 2) { mostrarLista(lista, r); return true; }
-    if (window.alGuardarBoleta) alGuardarBoleta('');
-    sinLectura(); $('leidos').value = '';
-    if (varias > 1) avisar('Veo ' + varias + ' boletas en la misma foto. Saca una foto de cada una, de cerca: puedes elegir varias juntas.', 'mal');
-    else if (!r) avisar('No pude leer los productos de esta foto. Prueba con más luz y más de cerca, o completa los datos a mano.', 'mal');
-    else { $('leidos').value = r.n; avisar(r.como + (r.como.startsWith('Sumé') ? ' = ' : ': ') + r.n + '. Compruébalo con la factura.', r.dudosos ? 'mal' : 'bien'); veredicto(); return true; }
-    return false;
+    if (varias > 1) {
+      await listo();
+      avisar('Veo ' + varias + ' boletas en la misma foto. Saca una foto de cada una, de cerca: puedes elegir varias juntas.', 'mal'); return false;
+    }
+    const { hoja, giro, F } = mejorHoja || Object.values(hojas)[0], H = hoja.height;
+    let ps = lista ? [...lista.prods, ...lista.sueltos] : [];
+    const datosDe = () => vistas.map(f => leerDatos(f, lista?.prods || [], !!lista?.comprobado)).reduce(completar);
+    let d = datosDe();
+    const zona = async (y0, y1, modo) => { fase = 'mirando de cerca'; avance = [0]; return leerFranja(archivo, giro, F, hoja, Math.max(0, y0), Math.min(1, y1), modo); };
+    // Lo que no se leyó a simple vista se busca otra vez, con la foto ampliada y por partes.
+    if (lista && !lista.comprobado) {
+      const y0 = Math.min(...ps.map(x => x.cy)) / H - 0.05, { filas, l } = probar(await zona(y0, 1, '6'));
+      vistas.push(filas);
+      if (l) lista = l.comprobado ? l : juntar(lista, l);
+      ps = [...lista.prods, ...lista.sueltos]; d = datosDe();
+    }
+    if (!d.monto || d.dudaMonto) { vistas.push(renglones(await zona(ps.length ? Math.max(...ps.map(x => x.cy)) / H + 0.005 : 0.5, 1, '11'))); d = datosDe(); }
+    // El número de una factura termina en 8 cifras: con menos, le falta una.
+    const bienNum = () => /-\d{8}$/.test(d.num);
+    if (!bienNum() || !d.prov) { vistas.push(renglones(await zona(0, ps.length ? Math.max(0.12, Math.min(...ps.map(x => x.cy)) / H - 0.01) : 0.4, '11'))); d = datosDe(); }
+    d.dudaNum = !!d.num && !bienNum();
+    await listo();
+    final = vistas.flat().some(f => /(precio|importe) final/.test(f.l));
+    mostrarLista({ ...(lista || { prods: [], sueltos: [], comprobado: false }), final }, d, hoja);
+    return !!lista && !!datos.monto;
   }
-  try { $('contados').value = localStorage.getItem(CLAVE) || ''; } catch (e) {}
-  ['contados', 'leidos'].forEach(id => $(id).addEventListener('input', () => { veredicto(); if (window.alCambiar) alCambiar(); }));
-  $('nueva').addEventListener('click', () => { if (!datos.foto && datos.filas.length === 1 && !datos.filas[0].n) { $('contados').value = $('leidos').value = ''; veredicto(); } });
   alCalcular();
   // Deja el lector listo mientras la persona saca la foto.
   setTimeout(() => cargarMotor().catch(() => {}), 300);
