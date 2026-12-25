@@ -74,7 +74,7 @@
         const sobra = t => /^(un|uni|unid|unidad|unidades|u|cj|cja|cajas?|bultos?)\.?$/i.test(t) || /^\d+[.,]0+$/.test(t) || /^(21|105|10[.,]5|27)[%489s]?$/i.test(t) || (k && /^\d+$/.test(t) && +t % k === 0);
         const w = f.w.slice(0, hasta).map(p => p.t.replace(/^[|—_*+.,-]+|[|—_*+,-]+$/g, '')).filter(t => t && !/%$/.test(t));
         const d = w.findIndex(t => /[a-záéíóúñ]{3}/i.test(t)); if (d < 0) return '';
-        const q = w.slice(d); while (q.length > 1 && (sobra(q[q.length - 1]) || q[q.length - 1].length < 3 || !/[a-z0-9]{2}/i.test(q[q.length - 1]))) q.pop();
+        const q = w.slice(d); while (q.length > 1 && !/(^|[\s\dl])x\s?\d{1,3}$/i.test(q.slice(-2).join(' ')) && (sobra(q[q.length - 1]) || q[q.length - 1].length < 3 || !/[a-z0-9]{2}/i.test(q[q.length - 1]))) q.pop();
         return q.join(' ');
       };
       if (hallado) {
@@ -192,11 +192,43 @@
     })().catch(e => { motor = null; throw e; });
   }
 
+  // Saca del nombre cuántas unidades trae el bulto: "2,25 L X6" o "12X37GR".
+  // En "12X37GR" la factura puede cobrar la caja o la unidad: se elige lo que da un precio por gramo parecido al del resto.
+  function empaques(prods) {
+    const kg = { KG: 1000, L: 1000, LT: 1000, LTS: 1000 }, a = [];
+    for (const x of prods) {
+      const n = x.n.toUpperCase().replace(/,(?=\d)/g, '.'), u = v => { x.u = v; };
+      let m = /((?:\d{1,3}\s*X\s*)+)(\d+(?:\.\d+)?)\s*(GRS?|G|KG|ML|CC|LTS?|L)\b/.exec(n);
+      if (m) {
+        const v = m[1].split('X').map(t => parseInt(t)).filter(Boolean), peso = +m[2] * (kg[m[3]] || 1), ops = [1];
+        for (const q of v.reverse()) ops.push(ops[ops.length - 1] * q);
+        x.ops = [...new Set(ops)]; x.peso = peso; x.bebida = /^(ML|CC|L|LTS?)$/.test(m[3]);
+        if (!x.bebida) a.push(x);
+        const caja = x.ops[x.ops.length - 1]; u(!x.bebida && x.f % caja === 0 ? 1 : caja);
+      } else {
+        m = /(?:^|[\s\d.LGCM])X\s*(\d{1,3})\s*(?:U|UN|UNID|UNIDADES)?\.?$/.exec(n);
+        u(m && +m[1] > 0 && +m[1] <= 144 ? +m[1] : '');
+      }
+    }
+    if (a.length >= 4) {
+      const lej = (x, o, c) => Math.abs(Math.log(x.p / (o * x.peso) / c)), mejor = (x, c) => x.ops.reduce((p, o) => lej(x, o, c) < lej(x, p, c) ? o : p);
+      let centro = 0, costo = Infinity;
+      for (const y of a) for (const o of y.ops) {
+        const c = y.p / (o * y.peso), t = a.reduce((s, x) => s + lej(x, mejor(x, c), c), 0);
+        if (t < costo) { costo = t; centro = c; }
+      }
+      a.forEach(x => { x.u = mejor(x, centro); });
+    }
+    prods.forEach(x => { if (x.ops && x.u === 1) x.b = x.ops[x.ops.length - 1]; });
+    return prods;
+  }
+
   // Pasa lo leído a la lista de productos de la app (datos, guardar y pintar están en factura.html).
   function mostrarLista({ prods, sueltos, comprobado }, total) {
     const n = prods.length + sueltos.length, suma = prods.reduce((s, x) => s + x.f, 0);
     if (datos !== ejemplo && datos.filas.some(x => x.r !== '') && !confirm('¿Reemplazar los productos cargados por los de esta factura?')) return avisar('Leí la factura, pero dejé tu lista como estaba.');
-    datos.filas = [...prods.map(x => ({ n: x.n, f: x.f, r: '', p: x.p, a: '' })), ...sueltos.map(x => ({ n: x.n, f: '', r: '', p: x.p, a: '' }))];
+    const fila = x => ({ n: x.n, f: x.f ?? '', r: '', p: x.p, a: '', u: x.u, b: x.b });
+    datos.filas = empaques([...prods, ...sueltos]).map(fila);
     guardar(); pintar();
     if (!sueltos.length || total) $('leidos').value = total ? total.n : suma;
     const cab = '✓ Leí ' + (n === 1 ? '1 producto' : n + ' productos') + (sueltos.length ? '' : ', ' + suma + ' en total') + '. ';
