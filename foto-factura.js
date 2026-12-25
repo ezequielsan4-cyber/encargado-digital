@@ -34,6 +34,12 @@
 
   // Agrupa en renglones las palabras del lector: [{ text, bbox:{x0,y0,x1,y1} }].
   function renglones(palabras) {
+    // "6/STELLA" o "12-PEPSI": el número es la cantidad, pegada al nombre por una raya.
+    palabras = palabras.flatMap(p => {
+      const m = /^(\d{1,3})[^\w\s.,]+([A-Za-z].+)$/.exec(p.text.trim()); if (!m) return [p];
+      const b = p.bbox, x = b.x0 + (b.x1 - b.x0) * m[1].length / p.text.trim().length;
+      return [{ text: m[1], bbox: { ...b, x1: x } }, { text: m[2], bbox: { ...b, x0: x } }];
+    });
     const ps = palabras.filter(p => p.text.trim()).map(p => ({ t: p.text.trim(), l: limpiar(p.text.trim()), ...p.bbox }))
       .map(p => ({ ...p, cy: (p.y0 + p.y1) / 2, cx: (p.x0 + p.x1) / 2, h: p.y1 - p.y0 })).sort((a, b) => a.cy - b.cy);
     const filas = [];
@@ -42,7 +48,10 @@
       if (f && Math.abs(p.cy - f.cy) < Math.max(p.h, f.h) * 0.6) { f.w.push(p); f.cy = f.w.reduce((s, q) => s + q.cy, 0) / f.w.length; }
       else filas.push({ cy: p.cy, h: p.h, w: [p] });
     }
-    filas.forEach(f => { f.w.sort((a, b) => a.x0 - b.x0); f.l = f.w.map(p => p.l).join(' '); });
+    filas.forEach(f => { f.w.sort((a, b) => a.x0 - b.x0);
+      // "2,251 X6" es "2,25L X6" mal leído, no un importe.
+      f.w.forEach((p, i) => { if (/^\d[.,]\d{1,2}[1I|]$/.test(p.t) && /^x\s?\d*$/i.test(f.w[i + 1]?.t || '')) p.t = p.t.slice(0, -1) + 'L'; });
+      f.l = f.w.map(p => p.l).join(' '); });
     return filas;
   }
 
@@ -55,6 +64,25 @@
   // La cantidad sale de importe ÷ precio, así las marcas a mano sobre la columna no molestan.
   function leerProductos(filas) {
     const prods = [], sueltos = [];
+    // Columna de bultos o cantidad: sirve cuando hay descuentos y la cuenta importe ÷ precio no da entera.
+    let col = null, uni = null;
+    for (const nombre of [/^(bultos?|bul|bts|cajas?)\W*(uni\w*\W*)?$/, /^(cant|cantidad)\W*$/]) {
+      if (col) break;
+      for (const f of filas) {
+        const c = f.w.length > 2 && f.w.find(p => nombre.test(p.l)); if (!c) continue;
+        const junto = /uni/.test(c.l), an = Math.max((c.x1 - c.x0) * (junto ? 0.6 : 1), c.h * 3), u = f.w.find(p => /^\W*uni(d|dades)?\W*$/.test(p.l) && p.cx > c.cx);
+        col = { cx: junto ? c.x0 + (c.x1 - c.x0) * 0.35 : c.cx, an, cy: f.cy };
+        if (junto || u) uni = { cx: junto ? c.x1 : u.cx };
+        break;
+      }
+    }
+    // Devuelve { k, s }: s indica que son unidades sueltas (columna UNI).
+    const enColumna = f => {
+      if (!col || f.cy <= col.cy) return null;
+      const dist = p => Math.min(Math.abs(p.cx - col.cx), uni ? Math.abs(p.cx - uni.cx) : Infinity);
+      const c = f.w.filter(p => /^\W*\d{1,3}([.,]0+)?\W*$/.test(p.t) && entero(p.t) > 0 && dist(p) < col.an).sort((a, b) => dist(a) - dist(b))[0];
+      return c ? { k: entero(c.t), s: !!uni && Math.abs(c.cx - uni.cx) < Math.abs(c.cx - col.cx) } : null;
+    };
     for (const f of filas) {
       const m = f.w.map((p, i) => ({ i, v: monto(p.t) })).filter(x => x.v > 0), nums = f.w.map(p => entero(p.t));
       let hallado = null;
@@ -74,6 +102,12 @@
         const k = posibles.length === 1 ? posibles[0] : cerca >= 1 && Math.abs(b.v / a.v - cerca) < 0.002 ? cerca : 0;
         if (k) hallado = { f: k, p: Math.round(b.v / k * 100) / 100, importe: b.v, hasta: a.i };
       }
+      // Con columnas de descuento o impuestos, manda la cantidad impresa y no la cuenta.
+      const imp = f.cy > (col?.cy ?? Infinity) && !/\b(sub ?total|total|neto|perc\w*|cae)\b/.test(f.l) ? enColumna(f) : null, plata = m.filter(x => x.v >= 100);
+      if (imp && plata.length && (!hallado || (plata.length > 2 && imp.k !== hallado.f) || imp.s)) {
+        const ult = m[m.length - 1].v;
+        hallado = { f: imp.k, s: imp.s, impresa: true, p: Math.round(ult / imp.k * 100) / 100, importe: ult, hasta: plata[0].i };
+      }
       const texto = (hasta, k) => {
         const sobra = t => /^(un|uni|unid|unidad|unidades|u|cj|cja|cajas?|bultos?)\.?$/i.test(t) || /^\d+[.,]0+$/.test(t) || /^(21|105|10[.,]5|27)[%489s]?$/i.test(t) || (k && /^\d+$/.test(t) && +t % k === 0);
         const w = f.w.slice(0, hasta).map(p => p.t.replace(/^[|—_*+.,-]+|[|—_*+,-]+$/g, '')).filter(t => t && !/%$/.test(t));
@@ -83,15 +117,37 @@
       };
       if (hallado) {
         const n = texto(hallado.hasta, hallado.f);
-        if (n) prods.push({ n, f: hallado.f, p: hallado.p, importe: hallado.importe, cy: f.cy });
+        if (n) prods.push({ n, f: hallado.f, p: hallado.p, importe: hallado.importe, cy: f.cy, s: hallado.s, impresa: hallado.impresa });
       } else {
         // Precio e importe leídos pero sin cuenta exacta: hay que revisarlo a mano.
-        const n = m.length >= 2 && !/total|iva \d|perc|neto|dto/.test(f.l) ? texto(m[0].i) : '';
+        const n = plata.length >= 2 && !/total|iva \d|perc|neto|dto|cae/.test(f.l) ? texto(plata[0].i) : '';
         if (n) sueltos.push({ n, p: m[m.length - 2].v, cy: f.cy, h: f.h });
       }
     }
     if (!prods.length) return null;
     return { prods, sueltos, filas, comprobado: cierra(prods, sueltos, filas) };
+  }
+
+  // Proveedor, número, CUIT y monto total de la boleta.
+  function leerDatos(filas, prods) {
+    const ini = Math.min(...prods.map(x => x.cy)), fin = Math.max(...prods.map(x => x.cy)), d = { prov: '', num: '', cuit: '', monto: '' };
+    const linea = f => f.w.map(p => p.t).join(' ');
+    let cliente = false; // desde la línea del cliente, el CUIT ya no es el del proveedor
+    for (const f of filas.filter(f => f.cy < ini)) {
+      const t = linea(f);
+      d.num ||= (/(?:^|\D)(\d{4,5})\s?[-–—]\s?(\d{7,8})(?!\d)/.exec(t) || []).slice(1).join('-');
+      if (/\b(sres?|senor(es)?|nombre|cliente|domicilio|direccion)\b/.test(f.l)) cliente = true;
+      if (!cliente) d.cuit ||= (/(?:^|\D)((?:20|23|24|27|30|33|34)[-–]?\d{8}[-–]?\d)(?!\d)/.exec(t) || ['', ''])[1].replace(/\D/g, '');
+      if (!d.prov && !/\b(sres?|senor(es)?|nombre|cliente|domicilio|razon social)\b/.test(f.l)) {
+        const m = /([A-ZÁÉÍÓÚÑ&][A-ZÁÉÍÓÚÑ&.' ]{2,40}?)\s+(S\.?\s?R\.?\s?L|S\.?\s?A\.?\s?S|S\.?\s?A|S\.?\s?C\.?\s?A)\.?(?=\s|$)/.exec(t);
+        if (m) d.prov = m[1].split(' ').filter(w => w.length > 1 || w === '&' || w === 'Y').join(' ') + ' ' + m[2].replace(/[.\s]/g, '');
+      }
+    }
+    const pies = filas.filter(f => f.cy > fin + f.h * 0.6).flatMap(f => (f.l.replace(/(\d[.,])\s+(\d\d)\b/g, '$1$2').match(/\d[\d.,]*\d/g) || []).map(monto)).filter(x => x > 0);
+    const suma = prods.reduce((s, x) => s + x.importe, 0), total = Math.max(0, ...pies);
+    // Un total menor que la suma, o más del doble, es una mala lectura: mejor dejarlo vacío.
+    if (total >= suma * 0.98 && total <= suma * 2) d.monto = total;
+    return d;
   }
 
   // La lectura está completa si los importes suman el subtotal, o el total con sus impuestos.
@@ -117,7 +173,7 @@
     const prods = [...a.prods, ...nuevos].sort((x, y) => x.cy - y.cy);
     const sueltos = a.sueltos.filter(x => !nuevos.some(y => Math.abs(y.cy - x.cy) < x.h));
     const listo = cierra(prods, sueltos, a.filas) || cierra(prods, sueltos, b.filas);
-    return listo ? { prods, sueltos, comprobado: true } : b.prods.length > a.prods.length ? b : a;
+    return listo ? { prods, sueltos, filas: a.filas, comprobado: true } : b.prods.length > a.prods.length ? b : a;
   }
 
   // Devuelve { n, como, dudosos } o null.
@@ -153,6 +209,7 @@
   // Bultos y unidades de un renglón de la factura. Si cobra por unidad y no completa un bulto, van sueltas.
   function contar(x) {
     const f = num(x.f), u = num(x.u);
+    if (x.s && !(u > 1)) return { bultos: 0, sueltas: f, unidades: f };
     if (x.b > 1 && !(u > 1)) return f % x.b === 0 ? { bultos: f / x.b, cu: x.b, unidades: f } : { bultos: 0, sueltas: f, unidades: f };
     return { bultos: f, cu: u, unidades: u ? f * u : 0, falta: !u && f > 0 };
   }
@@ -174,11 +231,12 @@
       cuerpo.append(x.f === '' ? fila('td', x.n, '¿?', '¿?') : fila('td', x.n, c.sueltas ? 'sueltas' : c.bultos, c.falta ? '¿cuántas trae?' : c.sueltas || c.cu === 1 ? c.unidades : c.bultos + ' × ' + c.cu + ' = ' + c.unidades)); });
     pie.append(fila('td', 'Total: ' + pl(datos.filas.length, 'producto'), t.bultos, t.unidades + (t.faltan ? ' o más' : '')));
     tabla.append(el('caption', 'Lo que dice la factura'), cab, cuerpo, pie); $('detalle').append(tabla);
-    if (t.sueltas) $('detalle').append(Object.assign(el('p', 'Además de los bultos hay ' + pl(t.sueltas, 'unidad') + ' que no completan una caja.'), { className: 'ayuda' }));
+    if (t.sueltas) $('detalle').append(Object.assign(el('p', 'Además de los bultos hay ' + pl(t.sueltas, 'unidad') + (t.sueltas === 1 ? ' suelta' : ' sueltas') + '. Cuéntalas aparte.'), { className: 'ayuda' }));
     if (t.faltan) $('detalle').append(Object.assign(el('p', 'En ' + pl(t.faltan, 'producto') + ' el nombre no dice cuántas unidades trae el bulto: escríbelo abajo.'), { className: 'ayuda' }));
     if (datos.filas.every(x => x.f !== '')) $('leidos').value = datos.total ?? t.bultos;
   }
-  window.alCalcular = () => { detalle(); veredicto(); };
+  window.sueltasBoleta = () => datos.foto ? totales().sueltas : 0;
+  window.alCalcular = () => { detalle(); veredicto(); if (window.alCambiar) alCambiar(); };
 
   function veredicto() {
     const c = $('contados').value, l = $('leidos').value, v = $('veredicto');
@@ -246,7 +304,8 @@
         if (!x.bebida) a.push(x);
         const caja = x.ops[x.ops.length - 1]; u(!x.bebida && x.f % caja === 0 ? 1 : caja);
       } else {
-        m = /(?:^|[\s\d.LGCM])X\s*(\d{1,3})\s*(?:U|UN|UNID|UNIDADES)?\.?$/.exec(n);
+        const doble = /(?:^|\s)(\d{1,2})\s?X\s?(\d{1,2})(?:\s+\d{3}|\s*$)/.exec(n), medio = /(?:^|[\s])X\s?(\d{1,2})\s+\d/.exec(n);
+        m = doble ? [0, doble[1] * doble[2]] : medio || /(?:^|[\s\d.LGCM])X\s*(\d{1,3})\s*(?:U|UN|UNID|UNIDADES)?\.?$/.exec(n);
         u(m && +m[1] > 0 && +m[1] <= 144 ? +m[1] : '');
       }
     }
@@ -259,20 +318,30 @@
       }
       a.forEach(x => { x.u = mejor(x, centro); });
     }
-    prods.forEach(x => { if (x.ops && x.u === 1) x.b = x.ops[x.ops.length - 1]; });
+    prods.forEach(x => { if (x.s) { x.b = x.ops ? x.ops[x.ops.length - 1] : x.u || undefined; x.u = 1; } else if (x.ops && x.u === 1) x.b = x.ops[x.ops.length - 1]; });
     return prods;
   }
 
+  // Si la foto no se pudo leer, no deja a la vista los productos de la boleta anterior.
+  function sinLectura() {
+    if (!datos.foto) return;
+    Object.assign(datos, { foto: false, filas: [vacia()], prov: '', num: '', cuit: '', monto: '', total: undefined });
+    guardar(); pintar();
+  }
+
   // Pasa lo leído a la lista de productos de la app (datos, guardar y pintar están en factura.html).
-  function mostrarLista({ prods, sueltos, comprobado }, total) {
+  function mostrarLista({ prods, sueltos, filas, comprobado }, total) {
     const n = prods.length + sueltos.length;
     if (datos !== ejemplo && datos.filas.some(x => x.r !== '') && !confirm('¿Reemplazar los productos cargados por los de esta factura?')) return avisar('Leí la factura, pero dejé tu lista como estaba.');
-    const fila = x => ({ n: x.n, f: x.f ?? '', r: '', p: x.p, a: '', u: x.u, b: x.b });
-    datos.filas = empaques([...prods, ...sueltos]).map(fila);
-    datos.foto = true; datos.total = total?.n;
+    const fila = x => ({ n: x.n, f: x.f ?? '', r: '', p: x.p, a: '', u: x.u, b: x.b, s: x.s });
+    datos = { filas: empaques([...prods, ...sueltos]).map(fila) };
+    const d = leerDatos(filas, prods);
+    Object.assign(datos, { foto: true, total: total?.n, prov: d.prov, num: d.num, cuit: d.cuit, monto: d.monto, comprobado });
+    if (window.alLeerBoleta) alLeerBoleta();
     guardar(); pintar();
-    const cab = '✓ Leí ' + (n === 1 ? '1 producto' : n + ' productos') + (sueltos.length ? '' : ', ' + pl($('leidos').value === '' ? 0 : +$('leidos').value, 'bulto')) + '. ';
+    const cab = '✓ Leí ' + (n === 1 ? '1 producto' : n + ' productos') + (sueltos.length ? '' : ', ' + pl($('leidos').value === '' ? 0 : +$('leidos').value, 'bulto') + (totales().sueltas ? ' y ' + pl(totales().sueltas, 'unidad') + (totales().sueltas === 1 ? ' suelta' : ' sueltas') : '')) + '. ';
     if (sueltos.length) avisar(cab + 'En ' + (sueltos.length === 1 ? '1 no pude leer' : sueltos.length + ' no pude leer') + ' la cantidad: complétala abajo.', 'mal');
+    else if (prods.some(x => x.impresa)) avisar(cab + (comprobado ? 'Están todos los productos. ' : 'Fíjate que no falte ningún producto. ') + 'Compara las cantidades con la boleta y escribe arriba los bultos que contaste.');
     else if (comprobado) avisar(cab + 'Los importes suman igual que la factura, así que la lectura está completa. Escribe arriba los bultos que contaste.', 'bien');
     else avisar(cab + 'No pude comprobar la suma: fíjate que no falte ningún producto. Después escribe arriba los bultos que contaste.');
     veredicto();
@@ -280,30 +349,34 @@
 
   $('archivo').addEventListener('change', async ev => {
     const archivo = ev.target.files[0]; if (!archivo) return;
+    window.fotoBoleta = archivo;
     ev.target.value = ''; $('leidos').value = ''; veredicto();
     avisar('Preparando el lector… la primera vez descarga unos 6 MB.');
     try {
       const w = await cargarMotor();
-      let r = null, lista = null;
+      let r = null, lista = null, varias = 0;
       for (const [giro, modo] of [[0, '3'], [0, '6'], [90, '3'], [270, '3']]) {
         await w.setParameters({ tessedit_pageseg_mode: modo });
         const { data } = await w.recognize(await preparar(archivo, giro), { rotateAuto: true });
         const filas = renglones(data.words || []);
+        varias = Math.max(varias, new Set(filas.filter(f => /factura/.test(f.l)).map(f => (/(?:^|\D)(\d{4,5}[-–—]\d{8})(?!\d)/.exec(f.w.map(p => p.t).join(' ').replace(/\s?([-–—])\s?/g, '$1')) || [])[1]).filter(Boolean)).size, filas.filter(f => /descripcion/.test(f.l) && /precio|importe|subtotal/.test(f.l)).length);
         const nueva = leerProductos(filas), total = buscarBultos(filas, !!nueva);
         // Si los importes no suman igual que la factura, una segunda lectura puede completar lo que faltó.
         if (nueva) lista = !lista || nueva.comprobado ? nueva : juntar(lista, nueva);
         r ||= total;
         if (lista?.comprobado || (modo === '6' && lista) || (r && !lista) || (giro && lista)) break;
       }
+      if (lista && varias > 1) { sinLectura(); return avisar('Veo ' + varias + ' boletas en la misma foto. Saca una foto de cada una, de cerca, y súmalas con el botón "Sumar otra boleta".', 'mal'); }
       if (lista) return mostrarLista(lista, r);
+      sinLectura(); $('leidos').value = '';
       if (!r) return avisar('No pude leer los productos de esta foto. Prueba con más luz, sin sombras y más de cerca.', 'mal');
-      if (r.dudosos) return avisar(r.como + ' = ' + r.n + ', pero no pude leer ' + (r.dudosos === 1 ? '1 renglón' : r.dudosos + ' renglones') + '. Mira la factura y escribe el total correcto.', 'mal');
+      if (r.dudosos) return avisar('Encontré la columna de bultos, pero no pude leer ' + (r.dudosos === 1 ? '1 renglón' : r.dudosos + ' renglones') + '. Prueba otra foto más de cerca y derecha, o escribe tú el total de la factura.', 'mal');
       $('leidos').value = r.n; avisar(r.como + (r.como.startsWith('Sumé') ? ' = ' : ': ') + r.n + '. Compruébalo con la factura.', 'bien');
       veredicto();
     } catch (e) { console.error(e); avisar('No pude leer la foto. Revisa tu conexión y prueba otra vez, o escribe el número tú.', 'mal'); }
   });
   try { $('contados').value = localStorage.getItem(CLAVE) || ''; } catch (e) {}
-  ['contados', 'leidos'].forEach(id => $(id).addEventListener('input', veredicto));
+  ['contados', 'leidos'].forEach(id => $(id).addEventListener('input', () => { veredicto(); if (window.alCambiar) alCambiar(); }));
   $('nueva').addEventListener('click', () => { if (!datos.foto && datos.filas.length === 1 && !datos.filas[0].n) { $('contados').value = $('leidos').value = ''; veredicto(); } });
   alCalcular();
 })();
