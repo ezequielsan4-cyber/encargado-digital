@@ -350,22 +350,25 @@
     for (let y = 0; y < H; y += 2) for (let x = 0; x < W; x += 3) if (oscuro(x, y) && dens[(y / L | 0) * cols + (x / L | 0)] < 0.45) pts.push([x, y]);
     if (pts.length < 2000) return null;
     if (pts.length > 26000) { const k = pts.length / 26000; let j = 0; for (let i = 0; i < pts.length; i += k) pts[j++] = pts[i | 0]; pts.length = j; }
-    const nitidez = (ps, f) => { const h = new Float32Array((H >> 1) + 400); for (const p of ps) { const y = (f(p) >> 1) + 200; if (y >= 0 && y < h.length) h[y]++; } let s = 0; for (let k = 1; k < h.length; k++) s += (h[k] - h[k - 1]) ** 2; return s; };
+    const h = new Float32Array((H >> 1) + 400);
+    const nitidez = (ps, f) => { h.fill(0); let a = h.length, z = 0, s = 0; for (const p of ps) { const y = (f(p) >> 1) + 200; if (y > 0 && y < h.length - 1) { h[y]++; if (y < a) a = y; if (y > z) z = y; } } for (let k = a; k <= z + 1; k++) { const q = h[k] - h[k - 1]; s += q * q; } return s; };
     const base = (x, y) => { const u = 2 * x - 1, v = 2 * y - 1; return [u, u * u, u ** 3, u ** 4, u * v, u * u * v, u ** 3 * v, u * v * v]; };
     const der = (x, y) => { const u = 2 * x - 1, v = 2 * y - 1; return [1, 2 * u, 3 * u * u, 4 * u ** 3, v, 2 * u * v, 3 * u * u * v, v * v].map(q => q * 2); };
     const medir = (NX, NY, tw, th, lim, paso, g) => {
       const zonas = [], q = g ? pts.map(p => [p[0], g(p)]) : pts;
-      for (let i = 0; i < NX; i++) for (let j = 0; j < NY; j++) {
-        const cx = (i + 0.5) / NX * W, cy = (j + 0.5) / NY * H, ps = q.filter(p => Math.abs(p[0] - cx) < tw * W / 2 && Math.abs(p[1] - cy) < th * H / 2);
+      for (let i = 0; i < NX; i++) { const col = q.filter(p => Math.abs(p[0] - (i + 0.5) / NX * W) < tw * W / 2); for (let j = 0; j < NY; j++) {
+        const cx = (i + 0.5) / NX * W, cy = (j + 0.5) / NY * H, ps = col.filter(p => Math.abs(p[1] - cy) < th * H / 2);
         if (ps.length < 110) continue;
         const v = []; for (let m = -lim; m <= lim + 1e-6; m += paso) v.push([nitidez(ps, p => p[1] - m * (p[0] - cx)), m]);
         const orden = v.map(q => q[0]).sort((a, b) => a - b), top = v.reduce((a, b) => b[0] > a[0] ? b : a), fuerza = top[0] / orden[orden.length >> 1];
         if (fuerza > 1.25) zonas.push({ x: cx / W, y: cy / H, f: der(cx / W, cy / H), t: top[1] * W / H, w: 1, g: Math.min(3, fuerza - 1) });
-      }
+      } }
       return zonas;
     };
     const zonas = medir(14, 7, 0.115, 0.215, 0.24, 0.008);
     if (zonas.length < 10) return null;
+    // Hoja ya derecha (escaneo, captura o foto bien sacada): no hace falta enderezar.
+    if (zonas.filter(z => Math.abs(z.t) > 0.009 * W / H).length < zonas.length * 0.08) return null;
     const n = 8; let k = Array(n).fill(0);
     for (let v = 0; v < 8; v++) {
       const A = Array.from({ length: n }, (_, i) => Array.from({ length: n + 1 }, (_, j) => (i === j ? 0.02 : 0)));
@@ -376,8 +379,9 @@
       zonas.forEach(p => { const e = Math.abs(p.f.reduce((s, q, i) => s + q * k[i], 0) - p.t) / 0.025; p.w = 1 / (1 + e * e); });
     }
     // Ajuste fino: mueve cada coeficiente mientras los renglones de toda la hoja queden más nítidos.
-    const pocos = pts.filter((_, i) => i % Math.ceil(pts.length / 25000) === 0), S = (x, y, c = k) => base(x, y).reduce((s, q, i) => s + q * c[i], 0);
-    const nota = c => nitidez(pocos, p => { const x = p[0] / W, y = p[1] / H; return (y - S(x, y - S(x, y, c), c)) * H; });
+    const S = (x, y, c = k) => { const u = 2 * x - 1, v = 2 * y - 1; return u * (c[0] + u * (c[1] + u * (c[2] + u * c[3])) + v * (c[4] + u * (c[5] + u * c[6]) + v * c[7])); };
+    const pocos = pts.filter((_, i) => i % Math.ceil(pts.length / 26000) === 0).map(p => { const y = p[1] / H; return { y: p[1], b: base(p[0] / W, y - S(p[0] / W, y)) }; });
+    const nota = c => nitidez(pocos, p => { const b = p.b; return p.y - (b[0] * c[0] + b[1] * c[1] + b[2] * c[2] + b[3] * c[3] + b[4] * c[4] + b[5] * c[5] + b[6] * c[6] + b[7] * c[7]) * H; });
     let mejor = nota(k);
     for (let paso = 0.004; paso > 0.0004; paso /= 2) for (let v = 0; v < 2; v++) for (let i = 0; i < n; i++) for (const z of [paso, -paso]) {
       const c = k.slice(); c[i] += z; const q = nota(c); if (q > mejor) { mejor = q; k = c; }
@@ -535,10 +539,10 @@
   });
   // Devuelve true si pudo sacar los productos.
   async function leerFoto(archivo, listo) {
-    let r = null, lista = null, varias = 0, curva = {};
+    let r = null, lista = null, varias = 0, hojas = {};
     for (const [giro, modo] of [[0, '3'], [0, '6'], [90, '3'], [270, '3']]) {
-      let hoja = await preparar(archivo, giro); curva[giro] ??= medirCurva(hoja) || 0;
-      if (curva[giro]) hoja = enderezar(hoja, curva[giro]);
+      if (!hojas[giro]) { const h = await preparar(archivo, giro), c = medirCurva(h); hojas = { [giro]: c ? enderezar(h, c) : h }; }
+      const hoja = hojas[giro];
       const palabras = await leerHoja(hoja, modo);
       // Dos formas de armar los renglones: queda la que encuentra más productos completos.
       const [mejor] = [false, true].map(q => renglones(palabras, q)).map(filas => { const l = leerProductos(filas); return { filas, l, v: !l ? 0 : l.comprobado ? 1e6 : l.prods.filter(x => !x.sin).length * 10 - l.sueltos.length - l.prods.filter(x => x.sin).length }; }).sort((a, b) => b.v - a.v);
